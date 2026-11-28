@@ -89,6 +89,7 @@ async function handleSubmit(e) {
     }
 
     updateProgress('Building your membership card…');
+    const verifyUrl = new URL(`pages/verify.html?id=${encodeURIComponent(memberId)}`, window.location.href).href;
     const cardEl = buildCardElement({
       fullName:      formData.fullName,
       memberId,
@@ -96,6 +97,7 @@ async function handleSubmit(e) {
       age:           formData.age,
       relation:      formData.relation,
       selfieDataUrl,
+      qrTarget:      verifyUrl,
     });
 
     // Generate QR code on the back of the card
@@ -103,9 +105,9 @@ async function handleSubmit(e) {
     if (qrBox && typeof QRCode !== 'undefined') {
       qrBox.innerHTML = '';
       new QRCode(qrBox, {
-        text: `https://sncdbjltfhgimqnpwiso.supabase.co/verify?id=${memberId}`,
-        width: 70,
-        height: 70,
+        text: verifyUrl,
+        width: 120,
+        height: 120,
         colorDark: '#1a3561',
         colorLight: '#ffffff',
         correctLevel: QRCode.CorrectLevel.M,
@@ -158,6 +160,7 @@ async function fetchMemberId() {
     method: 'POST',
     headers: {
       'Content-Type':  'application/json',
+      'apikey':        CONFIG.SUPABASE_ANON_KEY,
       'Authorization': `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
     },
     body: JSON.stringify({}),
@@ -197,6 +200,7 @@ async function sendCardEmail({ fullName, email, memberId, cardDownloadUrl }) {
     method: 'POST',
     headers: {
       'Content-Type':  'application/json',
+      'apikey':        CONFIG.SUPABASE_ANON_KEY,
       'Authorization': `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
     },
     body: JSON.stringify({ fullName, email, memberId, cardDownloadUrl }),

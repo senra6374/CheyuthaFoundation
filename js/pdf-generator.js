@@ -55,7 +55,7 @@ async function generateCardPDF(cardWrapper) {
         backgroundColor: '#ffffff',
         logging: false,
         width: 900,
-        height: 560,
+        height: 540,
       });
       canvases.push(canvas);
     }
@@ -72,7 +72,7 @@ async function generateCardPDF(cardWrapper) {
     const pageH = 210;
     const margin = 15;
     const cardW = pageW - margin * 2;           // 267mm
-    const cardH = cardW * (560 / 900);          // ~166mm
+    const cardH = cardW * (540 / 900);          // ~160mm
     const startY = (pageH - cardH) / 2;
 
     // Page 1: Front card
