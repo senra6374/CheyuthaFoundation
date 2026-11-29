@@ -141,6 +141,7 @@
         </div>
 
         <div class="action-buttons">
+          <a id="downloadCardBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-primary" style="display:none;">Download Card (PDF)</a>
           <a href="verify.html" class="btn-primary">Verify My Card</a>
           <a href="../index.html" class="btn-secondary">Back to Home</a>
         </div>
@@ -160,10 +161,12 @@
 
   <script>
     // Extract query parameters from the redirect
-    const params = new URLSearchParams(window.location.search);
-    const name     = params.get('name')  || 'Member';
-    const memberId = params.get('id')    || '—';
-    const email    = params.get('email') || '—';
+    const params      = new URLSearchParams(window.location.search);
+    const name        = params.get('name')  || 'Member';
+    const memberId    = params.get('id')    || '—';
+    const email       = params.get('email') || '—';
+    const emailStatus = params.get('emailStatus') || 'sent';
+    const cardUrl     = params.get('cardUrl') || '';
 
     document.getElementById('welcomeText').textContent    = `Welcome, ${name}!`;
     document.getElementById('memberIdDisplay').textContent = memberId;
@@ -175,10 +178,24 @@
       document.getElementById('infoBox').style.display = 'block';
     }
 
-    // Update email notice with actual email
-    if (email && email !== '—') {
-      document.getElementById('emailNotice').innerHTML =
-        `✉️ Your health card has been sent to <strong>${email}</strong>. Please check your inbox (and spam folder).`;
+    const noticeEl = document.getElementById('emailNotice');
+    if (emailStatus === 'failed') {
+      noticeEl.style.background = '#fffaf0';
+      noticeEl.style.borderColor = '#fbd38d';
+      noticeEl.style.color = '#9c4221';
+      noticeEl.textContent = '⚠️ We could not send the email right now. Please download your health card PDF below.';
+    } else if (email && email !== '—') {
+      noticeEl.textContent = '';
+      noticeEl.append('✉️ Your health card PDF has been sent to ');
+      const strong = document.createElement('strong');
+      strong.textContent = email;
+      noticeEl.append(strong, '. Please check your inbox (and spam folder).');
+    }
+
+    if (cardUrl && cardUrl.startsWith('https://')) {
+      const dlBtn = document.getElementById('downloadCardBtn');
+      dlBtn.href = cardUrl;
+      dlBtn.style.display = 'inline-block';
     }
   </script>
 

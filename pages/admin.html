@@ -7,6 +7,7 @@
   <title>Admin Dashboard — Cheyutha Foundation</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/js/all.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/config.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -493,6 +494,17 @@
       background: rgba(239, 68, 68, .2);
       color: var(--red);
       border-color: var(--red);
+    }
+
+    .btn-email:hover {
+      background: rgba(16, 185, 129, .2);
+      color: var(--green);
+      border-color: var(--green);
+    }
+
+    .btn-action:disabled {
+      opacity: .45;
+      cursor: not-allowed;
     }
 
     /* ── PAGINATION ─────────────────────────────── */
@@ -994,17 +1006,18 @@
 
   <script>
     // ── CONFIG ──────────────────────────────────────
-    const SUPABASE_URL = 'https://mwhctxtgsjcaoqebrlcl.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_LHIiF1hsNCXYYJq0bMrD1g_AkA01iZd';
+    const SUPABASE_URL = CONFIG.SUPABASE_URL;
+    const SUPABASE_ANON_KEY = CONFIG.SUPABASE_ANON_KEY;
 
     // ⚠️  CHANGE THESE CREDENTIALS before deploying!
     const ADMIN_USER = 'admin';
     const ADMIN_PASS = 'cheyutha@2025';
 
     // Storage bucket names
-    const BUCKET_AADHAR = 'aadhar';
-    const BUCKET_SELFIE = 'selfie';
-    const BUCKET_CARDS = 'cards';
+    const BUCKET_AADHAR = CONFIG.BUCKET_AADHAR;
+    const BUCKET_SELFIE = CONFIG.BUCKET_SELFIE;
+    const BUCKET_CARDS = CONFIG.BUCKET_CARDS;
+    const EMAIL_API_URL = CONFIG.EMAIL_API_URL;
 
     // ── STATE ───────────────────────────────────────
     let sb;
@@ -1127,6 +1140,7 @@
       <td style="color:var(--muted);font-size:.78rem">${fmtDate(m.created_at)}</td>
       <td>
         <div class="actions">
+          <button class="btn-action btn-email"  title="Send / Resend PDF Email" data-id="${m.id}" onclick="resendCardEmail(this.dataset.id, this)" ${!m.card_pdf_path || !m.email ? 'disabled' : ''}><i class="fas fa-envelope"></i></button>
           <button class="btn-action btn-edit"   title="Edit"   data-id="${m.id}" onclick="openEdit(this.dataset.id)"><i class="fas fa-pen"></i></button>
           <button class="btn-action btn-delete" title="Delete" onclick="openDelete('${m.id}')"><i class="fas fa-trash"></i></button>
         </div>
@@ -1214,6 +1228,49 @@
         window.open(data.signedUrl, '_blank');
       } catch (e) {
         showToast('Could not open card: ' + e.message, 'error');
+      }
+    }
+
+    async function resendCardEmail(id, btnEl) {
+      const m = memberMap[id];
+      if (!m || !m.card_pdf_path || !m.email) {
+        showToast('Missing card PDF or member email', 'error');
+        return;
+      }
+      if (btnEl) btnEl.disabled = true;
+      try {
+        const { data: signedData, error: signErr } = await sb.storage
+          .from(BUCKET_CARDS)
+          .createSignedUrl(m.card_pdf_path, 31536000);
+        if (signErr) throw signErr;
+
+        const headers = { 'Content-Type': 'application/json' };
+        if (EMAIL_API_URL.startsWith(SUPABASE_URL)) {
+          headers['apikey'] = SUPABASE_ANON_KEY;
+          headers['Authorization'] = `Bearer ${SUPABASE_ANON_KEY}`;
+        }
+
+        const res = await fetch(EMAIL_API_URL, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            fullName: m.full_name,
+            email: m.email,
+            memberId: m.member_id,
+            cardDownloadUrl: signedData.signedUrl,
+          }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.ok) {
+          throw new Error(payload.error || 'Email send failed');
+        }
+
+        await sb.from('members').update({ email_status: 'sent' }).eq('id', id);
+        showToast(`PDF emailed to ${m.email}`, 'success');
+      } catch (e) {
+        showToast('Email failed: ' + e.message, 'error');
+      } finally {
+        if (btnEl) btnEl.disabled = false;
       }
     }
 

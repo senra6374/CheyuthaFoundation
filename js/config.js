@@ -6,6 +6,10 @@ const CONFIG = {
   BUCKET_CARDS: 'cards',
   FN_CREATE_MEMBER: 'create-member-id',
   FN_SEND_EMAIL: 'send-card-email',
+  // Replace the github.io URL below with your deployed Vercel app URL (e.g. https://cheyutha-foundation.vercel.app/api/send-card-email)
+  EMAIL_API_URL: window.location.hostname.endsWith('github.io')
+    ? 'https://YOUR-VERCEL-APP.vercel.app/api/send-card-email'
+    : '/api/send-card-email',
   YEAR_PREFIX: String(new Date().getFullYear()).slice(-2),
 };
 Object.freeze(CONFIG);

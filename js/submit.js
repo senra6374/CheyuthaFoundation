@@ -126,9 +126,21 @@ async function handleSubmit(e) {
     await insertMemberRecord({ ...formData, memberId, aadharPath, selfiePath, cardPdfPath });
 
     updateProgress('Sending your card by email…');
-    await sendCardEmail({ fullName: formData.fullName, email: formData.email, memberId, cardDownloadUrl });
+    const emailSent = await sendCardEmail({
+      fullName: formData.fullName,
+      email: formData.email,
+      memberId,
+      cardDownloadUrl,
+    });
 
-    const successUrl = `pages/success.html?name=${encodeURIComponent(formData.fullName)}&id=${encodeURIComponent(memberId)}&email=${encodeURIComponent(formData.email)}`;
+    await updateEmailStatus(memberId, emailSent ? 'sent' : 'failed');
+
+    const successUrl =
+      `pages/success.html?name=${encodeURIComponent(formData.fullName)}` +
+      `&id=${encodeURIComponent(memberId)}` +
+      `&email=${encodeURIComponent(formData.email)}` +
+      `&emailStatus=${emailSent ? 'sent' : 'failed'}` +
+      `&cardUrl=${encodeURIComponent(cardDownloadUrl)}`;
     window.location.href = successUrl;
 
   } catch (err) {
@@ -195,19 +207,39 @@ async function insertMemberRecord(data) {
 }
 
 async function sendCardEmail({ fullName, email, memberId, cardDownloadUrl }) {
-  const url = `${CONFIG.SUPABASE_URL}/functions/v1/${CONFIG.FN_SEND_EMAIL}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'apikey':        CONFIG.SUPABASE_ANON_KEY,
-      'Authorization': `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
-    },
-    body: JSON.stringify({ fullName, email, memberId, cardDownloadUrl }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    console.warn('Email send warning:', text);
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (CONFIG.EMAIL_API_URL.startsWith(CONFIG.SUPABASE_URL)) {
+      headers['apikey'] = CONFIG.SUPABASE_ANON_KEY;
+      headers['Authorization'] = `Bearer ${CONFIG.SUPABASE_ANON_KEY}`;
+    }
+
+    const res = await fetch(CONFIG.EMAIL_API_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ fullName, email, memberId, cardDownloadUrl }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      console.warn('Email send warning:', data.error || res.statusText);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('Email send error:', err);
+    return false;
+  }
+}
+
+async function updateEmailStatus(memberId, emailStatus) {
+  try {
+    const { error } = await supabaseClient
+      .from('members')
+      .update({ email_status: emailStatus })
+      .eq('member_id', memberId);
+    if (error) console.warn('Email status update warning:', error.message);
+  } catch (err) {
+    console.warn('Email status update error:', err);
   }
 }
 
