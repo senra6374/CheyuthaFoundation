@@ -1,0 +1,374 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { CheckCircle2, XCircle, ExternalLink, FileText, Mail } from 'lucide-react';
+import { CONFIG } from '@/lib/config';
+import { formatDate } from '@/lib/utils/format';
+import type { Member } from '@/types/member';
+import styles from './AdminDashboard.module.css';
+
+interface ReviewApplicationModalProps {
+  member: Member | null;
+  getToken: () => Promise<string>;
+  onClose: () => void;
+  onApprove: (member: Member) => Promise<void>;
+  onReject: (member: Member, reason: string) => Promise<void>;
+  onRetryEmail: (member: Member) => Promise<void>;
+}
+
+export function ReviewApplicationModal({
+  member,
+  getToken,
+  onClose,
+  onApprove,
+  onReject,
+  onRetryEmail,
+}: ReviewApplicationModalProps) {
+  const [aadharUrl, setAadharUrl] = useState<string | null>(null);
+  const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
+  const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
+  const [rejectMode, setRejectMode] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setRejectMode(false);
+    setRejectionReason('');
+    setAadharUrl(null);
+    setSelfieUrl(null);
+    setPaymentUrl(null);
+
+    if (!member) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getToken();
+        const fetchSigned = async (bucket: string, path: string) => {
+          const res = await fetch('/api/admin/files/signed-url', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ bucket, path, expiresIn: 300 }),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            signedUrl?: string;
+          };
+          return json.ok && json.signedUrl ? json.signedUrl : null;
+        };
+
+        const [aUrl, sUrl, pUrl] = await Promise.all([
+          member.aadhar_path ? fetchSigned(CONFIG.BUCKET_AADHAR, member.aadhar_path) : null,
+          member.selfie_path ? fetchSigned(CONFIG.BUCKET_SELFIE, member.selfie_path) : null,
+          member.payment_screenshot_path
+            ? fetchSigned(CONFIG.BUCKET_PAYMENTS, member.payment_screenshot_path)
+            : null,
+        ]);
+
+        if (!cancelled) {
+          setAadharUrl(aUrl);
+          setSelfieUrl(sUrl);
+          setPaymentUrl(pUrl);
+        }
+      } catch {
+        // Ignore preview fetch errors
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [member, getToken]);
+
+  if (!member) return null;
+
+  const isPaymentPdf = Boolean(
+    member.payment_screenshot_path?.toLowerCase().endsWith('.pdf')
+  );
+
+  const handleApprove = async () => {
+    setSubmitting(true);
+    try {
+      await onApprove(member);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!rejectionReason.trim()) return;
+    setSubmitting(true);
+    try {
+      await onReject(member, rejectionReason.trim());
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRetryEmail = async () => {
+    setSubmitting(true);
+    try {
+      await onRetryEmail(member);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className={styles.modalOverlay} onClick={onClose}>
+      <div
+        className={styles.modal}
+        style={{ maxWidth: 740 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3>
+          Review Application — {member.application_id || member.member_id || member.full_name}
+        </h3>
+
+        <div className={styles.formGrid} style={{ marginBottom: 18 }}>
+          <div>
+            <label>Full Name</label>
+            <div style={{ fontWeight: 600 }}>{member.full_name}</div>
+          </div>
+          <div>
+            <label>Mobile / Email</label>
+            <div style={{ fontSize: '0.85rem' }}>
+              {member.mobile_number} • {member.email}
+            </div>
+          </div>
+          <div>
+            <label>Gender / Age / Relation</label>
+            <div style={{ fontSize: '0.85rem' }}>
+              {member.gender} / {member.age} yrs / {member.relation}
+            </div>
+          </div>
+          <div>
+            <label>Fee &amp; Duration</label>
+            <div style={{ fontSize: '0.85rem' }}>
+              ₹{member.payment_amount || 200} / {member.membership_duration_years || 1} Year
+            </div>
+          </div>
+          <div className={styles.full}>
+            <label>Address</label>
+            <div style={{ fontSize: '0.85rem' }}>{member.address}</div>
+          </div>
+          {member.any_query && (
+            <div className={styles.full}>
+              <label>Query / Support Request</label>
+              <div style={{ fontSize: '0.85rem' }}>{member.any_query}</div>
+            </div>
+          )}
+          <div>
+            <label>Payment Status</label>
+            <div style={{ fontWeight: 700, textTransform: 'capitalize' }}>
+              {(member.payment_status || 'under_review').replace('_', ' ')}
+            </div>
+          </div>
+          <div>
+            <label>Email Status</label>
+            <div style={{ fontSize: '0.85rem' }}>
+              {member.email_status || 'pending'}
+              {member.email_error ? ` (${member.email_error})` : ''}
+            </div>
+          </div>
+          <div>
+            <label>Submitted On</label>
+            <div style={{ fontSize: '0.85rem' }}>{formatDate(member.created_at)}</div>
+          </div>
+          <div>
+            <label>Official Member ID</label>
+            <div style={{ fontFamily: 'var(--font-code)', fontWeight: 700 }}>
+              {member.member_id || 'Pending approval'}
+            </div>
+          </div>
+        </div>
+
+        {/* Documents & Payment Screenshot */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            gap: 12,
+            marginBottom: 18,
+          }}
+        >
+          <div
+            style={{
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 8,
+              padding: 10,
+              background: 'var(--bg-subtle)',
+            }}
+          >
+            <label>Payment Screenshot *</label>
+            {paymentUrl ? (
+              isPaymentPdf ? (
+                <div style={{ padding: '20px 0', textAlign: 'center' }}>
+                  <FileText size={28} />
+                  <div style={{ fontSize: 12, marginTop: 6 }}>PDF Payment Proof</div>
+                </div>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={paymentUrl}
+                  alt="Payment screenshot"
+                  style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 6 }}
+                />
+              )
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '20px 0' }}>
+                Not uploaded
+              </div>
+            )}
+            {paymentUrl && (
+              <a
+                href={paymentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${styles.fileBtn} ${styles.fileCard}`}
+                style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+              >
+                <ExternalLink size={12} /> Open / Download
+              </a>
+            )}
+          </div>
+
+          <div
+            style={{
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 8,
+              padding: 10,
+              background: 'var(--bg-subtle)',
+            }}
+          >
+            <label>Passport Photo</label>
+            {selfieUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={selfieUrl}
+                alt="Passport photo"
+                style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 6 }}
+              />
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '20px 0' }}>
+                Not available
+              </div>
+            )}
+            {selfieUrl && (
+              <a
+                href={selfieUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${styles.fileBtn} ${styles.fileSelfie}`}
+                style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+              >
+                <ExternalLink size={12} /> Download Photo
+              </a>
+            )}
+          </div>
+
+          <div
+            style={{
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 8,
+              padding: 10,
+              background: 'var(--bg-subtle)',
+            }}
+          >
+            <label>Aadhaar Photo (Optional)</label>
+            {aadharUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={aadharUrl}
+                alt="Aadhaar photo"
+                style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 6 }}
+              />
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '20px 0' }}>
+                Not provided
+              </div>
+            )}
+            {aadharUrl && (
+              <a
+                href={aadharUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${styles.fileBtn} ${styles.fileAadhar}`}
+                style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+              >
+                <ExternalLink size={12} /> Download Aadhaar
+              </a>
+            )}
+          </div>
+        </div>
+
+        {rejectMode && (
+          <div style={{ marginBottom: 16 }}>
+            <label htmlFor="rejectionReasonInput">Rejection Reason (sent to applicant)</label>
+            <textarea
+              id="rejectionReasonInput"
+              placeholder="e.g. UTR number not visible, amount mismatch, or blurry screenshot"
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+            />
+          </div>
+        )}
+
+        <div className={styles.modalActions} style={{ flexWrap: 'wrap' }}>
+          <button type="button" className={styles.btnCancel} onClick={onClose} disabled={submitting}>
+            Close
+          </button>
+
+          <button
+            type="button"
+            className={styles.btnCancel}
+            disabled={submitting}
+            onClick={handleRetryEmail}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <Mail size={14} /> Retry Email
+          </button>
+
+          {member.membership_status !== 'approved' && !rejectMode && (
+            <button
+              type="button"
+              className={styles.btnConfirmDelete}
+              disabled={submitting}
+              onClick={() => setRejectMode(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <XCircle size={15} /> Reject Payment
+            </button>
+          )}
+
+          {rejectMode && (
+            <button
+              type="button"
+              className={styles.btnConfirmDelete}
+              disabled={submitting || rejectionReason.trim().length < 3}
+              onClick={handleReject}
+            >
+              {submitting ? 'Rejecting…' : 'Confirm Reject & Notify'}
+            </button>
+          )}
+
+          {member.membership_status !== 'approved' && !rejectMode && (
+            <button
+              type="button"
+              className={styles.btnSave}
+              disabled={submitting}
+              onClick={handleApprove}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <CheckCircle2 size={15} />
+              {submitting ? 'Approving & Generating Card…' : 'Approve Payment & Issue Card'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

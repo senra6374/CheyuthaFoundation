@@ -1,0 +1,120 @@
+.siteHeader {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  position: relative;
+  z-index: 100;
+}
+
+.headerInner {
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 10px 28px 10px 88px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brandLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--ink-primary);
+}
+
+.brandLink:hover {
+  text-decoration: none;
+}
+
+.logoImg {
+  height: 64px;
+  width: auto;
+  display: block;
+}
+
+.brandText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.brandName {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--brand-primary);
+  letter-spacing: -0.01em;
+}
+
+.brandSub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.navActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.helplinePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--border-subtle);
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.helplinePill:hover {
+  background: var(--brand-tint);
+  border-color: var(--brand-tint-border);
+  color: var(--brand-primary);
+  text-decoration: none;
+}
+
+.navCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--brand-primary);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 13.5px;
+  padding: 9px 18px;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  transition: background 0.15s;
+  white-space: nowrap;
+}
+
+.navCta:hover {
+  background: var(--brand-primary-hover);
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .headerInner {
+    padding: 10px 16px;
+  }
+
+  .logoImg {
+    height: 58px;
+  }
+
+  .helplinePill {
+    display: none;
+  }
+
+  .brandSub {
+    display: none;
+  }
+}

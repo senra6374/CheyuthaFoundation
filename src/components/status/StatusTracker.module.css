@@ -1,0 +1,345 @@
+.splitLayout {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.leftCol {
+  min-width: 0;
+}
+
+.rightCol {
+  min-width: 0;
+}
+
+.emptyStateBox {
+  background: var(--bg-subtle);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+
+.searchForm {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.inputWrap {
+  position: relative;
+  flex: 1;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  padding: 12px 16px 12px 40px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-code);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  outline: none;
+}
+
+.searchInput:focus {
+  border-color: var(--brand-secondary);
+  box-shadow: 0 0 0 3px rgba(14, 107, 125, 0.14);
+}
+
+.searchBtn {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border: none;
+  padding: 12px 22px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.searchBtn:hover:not(:disabled) {
+  background: var(--brand-primary-hover);
+}
+
+.searchBtn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.hintText {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  margin-bottom: 24px;
+}
+
+.summaryCard {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 20px;
+}
+
+.summaryItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summaryLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+.summaryValue {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+/* ---- 5-Step Progress Timeline ---- */
+.timeline {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-bottom: 24px;
+}
+
+.timelineStep {
+  display: flex;
+  gap: 16px;
+  position: relative;
+  padding-bottom: 22px;
+}
+
+.timelineStep:last-child {
+  padding-bottom: 0;
+}
+
+.timelineMarkerCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.markerCircle {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  z-index: 1;
+}
+
+.markerDone {
+  background: var(--status-success);
+  border-color: var(--status-success);
+  color: #ffffff;
+}
+
+.markerActive {
+  background: var(--status-warning-bg);
+  border-color: var(--status-warning);
+  color: var(--status-warning);
+}
+
+.markerRejected {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger);
+  color: var(--status-danger);
+}
+
+.markerLine {
+  width: 2px;
+  flex: 1;
+  background: var(--border-strong);
+  margin-top: 4px;
+}
+
+.markerLineDone {
+  background: var(--status-success);
+}
+
+.timelineContent {
+  padding-top: 4px;
+  flex: 1;
+}
+
+.timelineTitle {
+  font-family: var(--font-head);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.timelineDesc {
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+.timelineTime {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 4px;
+  font-family: var(--font-code);
+}
+
+/* ---- Rejection & Resubmit Box ---- */
+.rejectionBox {
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-bdr);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  color: var(--status-danger);
+  margin-bottom: 20px;
+}
+
+.rejectionBox h3 {
+  font-family: var(--font-head);
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.resubmitArea {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--status-danger-bdr);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.resubmitBtn {
+  align-self: flex-start;
+  background: var(--brand-primary);
+  color: #ffffff;
+  border: none;
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.resubmitBtn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.downloadCardBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--brand-primary);
+  color: #ffffff;
+  padding: 11px 20px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.downloadCardBtn:hover {
+  background: var(--brand-primary-hover);
+  text-decoration: none;
+}
+
+.errorAlert {
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-bdr);
+  color: var(--status-danger);
+  padding: 16px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.successAlert {
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-bdr);
+  color: var(--status-success);
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 900px) {
+  .splitLayout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
+
+@media (max-width: 540px) {
+  .splitLayout {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.leftCol {
+  min-width: 0;
+}
+
+.rightCol {
+  min-width: 0;
+}
+
+.emptyStateBox {
+  background: var(--bg-subtle);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+
+.searchForm {
+    flex-direction: column;
+  }
+
+  .summaryCard {
+    grid-template-columns: 1fr;
+  }
+}

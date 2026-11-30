@@ -1,0 +1,583 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Search, RefreshCw } from 'lucide-react';
+import { CONFIG } from '@/lib/config';
+import { formatLongDate } from '@/lib/utils/format';
+import { renderHealthCardPdfBase64 } from '@/lib/utils/render-card-pdf';
+import { getSupabaseClient } from '@/lib/supabase/client';
+import type { Member, MemberUpdate } from '@/types/member';
+import { StatsGrid } from './StatsGrid';
+import { MembersTable } from './MembersTable';
+import { EditMemberModal } from './EditMemberModal';
+import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { ImagePreviewModal } from './ImagePreviewModal';
+import { ReviewApplicationModal } from './ReviewApplicationModal';
+import { CardPreviewModal } from './CardPreviewModal';
+import { CustomSelect, type SelectOption } from '@/components/ui/CustomSelect';
+import styles from './AdminDashboard.module.css';
+
+const PER_PAGE = 20;
+
+const PAYMENT_STATUS_OPTIONS: SelectOption[] = [
+  { value: '', label: 'All Payment Status' },
+  { value: 'under_review', label: 'Under Review' },
+  { value: 'verified', label: 'Verified' },
+  { value: 'rejected', label: 'Rejected' },
+];
+
+const MEMBERSHIP_STATUS_OPTIONS: SelectOption[] = [
+  { value: '', label: 'All Membership Status' },
+  { value: 'pending_approval', label: 'Pending Approval' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+];
+
+const DATE_FILTER_OPTIONS: SelectOption[] = [
+  { value: '', label: 'All Dates' },
+  { value: 'today', label: 'Today' },
+  { value: '7d', label: 'Last 7 Days' },
+  { value: '30d', label: 'Last 30 Days' },
+  { value: 'month', label: 'This Month' },
+  { value: 'custom', label: 'Custom Date' },
+];
+
+export function AdminDashboard() {
+  const router = useRouter();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('');
+  const [membershipFilter, setMembershipFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [customDate, setCustomDate] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [resendingId, setResendingId] = useState<string | null>(null);
+
+  const [reviewingMember, setReviewingMember] = useState<Member | null>(null);
+  const [previewingCardMember, setPreviewingCardMember] = useState<Member | null>(null);
+  const [editingMember, setEditingMember] = useState<Member | null>(null);
+  const [deletingMember, setDeletingMember] = useState<Member | null>(null);
+  const [imagePreview, setImagePreview] = useState<{ title: string; url: string } | null>(null);
+  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const getFreshToken = useCallback(async (): Promise<string> => {
+    const supabase = getSupabaseClient();
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token || accessToken;
+    if (!token) throw new Error('Session expired. Please sign in again.');
+    return token;
+  }, [accessToken]);
+
+  const loadMembers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const token = await getFreshToken();
+      const params = new URLSearchParams();
+      if (paymentFilter) params.set('paymentStatus', paymentFilter);
+      if (membershipFilter) params.set('membershipStatus', membershipFilter);
+
+      const res = await fetch(`/api/admin/applications?${params.toString()}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        members?: Member[];
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Failed to load applications');
+      }
+      setMembers(payload.members || []);
+      setCurrentPage(1);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Failed to load: ' + msg, 'error');
+      setMembers([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [paymentFilter, membershipFilter, getFreshToken, showToast]);
+
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) {
+        router.replace('/admin/login');
+      } else {
+        setAccessToken(data.session.access_token);
+        setAuthChecked(true);
+        loadMembers();
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        setAccessToken(null);
+        router.replace('/admin/login');
+      } else {
+        setAccessToken(session.access_token);
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, [router, loadMembers]);
+
+  const filteredMembers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+
+    return members.filter((m) => {
+      const matchesSearch =
+        !q ||
+        (m.full_name || '').toLowerCase().includes(q) ||
+        (m.application_id || '').toLowerCase().includes(q) ||
+        (m.member_id || '').toLowerCase().includes(q) ||
+        (m.mobile_number || '').includes(q) ||
+        (m.email || '').toLowerCase().includes(q);
+
+      if (!matchesSearch) return false;
+      if (!dateFilter) return true;
+      if (!m.created_at) return false;
+
+      const created = new Date(m.created_at);
+      const createdLocalStr = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}-${String(created.getDate()).padStart(2, '0')}`;
+
+      if (dateFilter === 'today') {
+        const localTodayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+          2,
+          '0'
+        )}-${String(now.getDate()).padStart(2, '0')}`;
+        return createdLocalStr === localTodayStr || m.created_at.slice(0, 10) === todayStr;
+      }
+      if (dateFilter === '7d') {
+        return now.getTime() - created.getTime() <= 7 * 24 * 60 * 60 * 1000;
+      }
+      if (dateFilter === '30d') {
+        return now.getTime() - created.getTime() <= 30 * 24 * 60 * 60 * 1000;
+      }
+      if (dateFilter === 'month') {
+        return (
+          created.getFullYear() === now.getFullYear() && created.getMonth() === now.getMonth()
+        );
+      }
+      if (dateFilter === 'custom' && customDate) {
+        return createdLocalStr === customDate;
+      }
+      return true;
+    });
+  }, [members, searchQuery, dateFilter, customDate]);
+
+  const handleLogout = async () => {
+    const supabase = getSupabaseClient();
+    await supabase.auth.signOut();
+    router.replace('/admin/login');
+  };
+
+  const getAdminSignedUrl = useCallback(
+    async (bucket: string, path: string, expiresIn = 300): Promise<string> => {
+      const token = await getFreshToken();
+      const res = await fetch('/api/admin/files/signed-url', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ bucket, path, expiresIn }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        signedUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.signedUrl) {
+        throw new Error(payload.error || 'Could not generate signed URL');
+      }
+      return payload.signedUrl;
+    },
+    [getFreshToken]
+  );
+
+  const handlePreviewFile = async (bucket: string, path: string, label: string) => {
+    try {
+      const url = await getAdminSignedUrl(bucket, path, 300);
+      setImagePreview({ title: label, url });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Could not load file: ' + msg, 'error');
+    }
+  };
+
+  const handleOpenCard = async (path: string) => {
+    try {
+      const url = await getAdminSignedUrl(CONFIG.BUCKET_CARDS, path, 300);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Could not open card: ' + msg, 'error');
+    }
+  };
+
+  const handleApproveApplication = async (member: Member) => {
+    try {
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}/approve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ deferPdf: true }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        alreadyApproved?: boolean;
+        memberId?: string;
+        issuedAt?: string;
+        expiresAt?: string;
+        emailSent?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Approval failed');
+      }
+
+      let emailSent = Boolean(payload.emailSent);
+
+      if (!payload.alreadyApproved && payload.memberId && payload.issuedAt && payload.expiresAt) {
+        let photoUrl: string | null = null;
+        if (member.selfie_path) {
+          photoUrl = await getAdminSignedUrl(CONFIG.BUCKET_SELFIE, member.selfie_path, 300).catch(
+            () => null
+          );
+        }
+
+        const pdfBase64 = await renderHealthCardPdfBase64({
+          fullName: member.full_name,
+          memberId: payload.memberId,
+          age: member.age ?? '—',
+          gender: member.gender || '—',
+          issueDate: formatLongDate(payload.issuedAt),
+          expiryDate: formatLongDate(payload.expiresAt),
+          verifyUrl: `${window.location.origin}/verify?id=${encodeURIComponent(payload.memberId)}`,
+          photoUrl,
+        });
+
+        const regenRes = await fetch(`/api/admin/applications/${member.id}/regenerate-card`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ pdfBase64, sendEmail: true }),
+        });
+        const regenPayload = (await regenRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          emailSent?: boolean;
+          error?: string;
+        };
+        if (!regenRes.ok || !regenPayload.ok) {
+          throw new Error(regenPayload.error || 'Card PDF generation failed');
+        }
+        emailSent = Boolean(regenPayload.emailSent);
+      }
+
+      setReviewingMember(null);
+      showToast(
+        emailSent
+          ? `Approved (${payload.memberId}) & emailed Membership Card PDF!`
+          : `Approved (${payload.memberId}), but email failed — use Retry Email.`,
+        emailSent ? 'success' : 'error'
+      );
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Approval failed: ' + msg, 'error');
+    }
+  };
+
+  const handleRejectApplication = async (member: Member, reason: string) => {
+    try {
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}/reject`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rejectionReason: reason }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        emailSent?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Rejection failed');
+      }
+      setReviewingMember(null);
+      showToast(
+        payload.emailSent
+          ? 'Payment rejected & applicant notified via email.'
+          : 'Payment rejected, but email failed — use Retry Email.',
+        payload.emailSent ? 'success' : 'error'
+      );
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Rejection failed: ' + msg, 'error');
+    }
+  };
+
+  const handleRetryEmail = async (member: Member) => {
+    setResendingId(member.id);
+    try {
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}/retry-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Email send failed');
+      }
+      showToast(`Email sent to ${member.email}`, 'success');
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Email failed: ' + msg, 'error');
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const handleSaveEdit = async (id: string, updates: MemberUpdate) => {
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase.from('members').update(updates).eq('id', id);
+      if (error) throw error;
+      setEditingMember(null);
+      showToast('Member updated successfully!', 'success');
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Update failed: ' + msg, 'error');
+    }
+  };
+
+  const handleConfirmDelete = async (member: Member) => {
+    try {
+      const supabase = getSupabaseClient();
+      const delStorage = async (bucket: string, path: string | null) => {
+        if (path) {
+          await supabase.storage.from(bucket).remove([path]).catch(() => {});
+        }
+      };
+
+      await delStorage(CONFIG.BUCKET_AADHAR, member.aadhar_path);
+      await delStorage(CONFIG.BUCKET_SELFIE, member.selfie_path);
+      await delStorage(CONFIG.BUCKET_CARDS, member.card_pdf_path);
+      await delStorage(CONFIG.BUCKET_PAYMENTS, member.payment_screenshot_path);
+
+      const { error } = await supabase.from('members').delete().eq('id', member.id);
+      if (error) throw error;
+
+      setDeletingMember(null);
+      showToast('Application deleted successfully.', 'success');
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Delete failed: ' + msg, 'error');
+    }
+  };
+
+  if (!authChecked) {
+    return (
+      <div className={styles.loginScreen}>
+        <div className={styles.spinner} />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <header className={styles.header}>
+        <div className={styles.logo}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/img/cheyutha_logo.png" alt="Logo" />
+          <div>
+            <span>Cheyutha Foundation</span>
+            <small>Membership &amp; Payment Verification Registry</small>
+          </div>
+        </div>
+        <div className={styles.headerRight}>
+          <Link href="/" className={styles.btnPublicSite}>
+            Public Site
+          </Link>
+          <span className={styles.badgeAdmin}>ADMIN</span>
+          <button type="button" className={styles.btnLogout} onClick={handleLogout}>
+            Logout
+          </button>
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        <StatsGrid members={members} />
+
+        <div className={styles.toolbar}>
+          <div className={styles.searchBox}>
+            <Search size={16} className={styles.searchIcon} />
+            <input
+              type="text"
+              placeholder="Search by name, Application ID, Member ID, or mobile…"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <div className={styles.filterDropdown}>
+            <CustomSelect
+              id="paymentStatusFilter"
+              value={paymentFilter}
+              options={PAYMENT_STATUS_OPTIONS}
+              placeholder="All Payment Status"
+              onChange={(val) => {
+                setPaymentFilter(val);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <div className={styles.filterDropdown}>
+            <CustomSelect
+              id="membershipStatusFilter"
+              value={membershipFilter}
+              options={MEMBERSHIP_STATUS_OPTIONS}
+              placeholder="All Membership Status"
+              onChange={(val) => {
+                setMembershipFilter(val);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <div className={styles.filterDropdown}>
+            <CustomSelect
+              id="dateFilter"
+              value={dateFilter}
+              options={DATE_FILTER_OPTIONS}
+              placeholder="All Dates"
+              onChange={(val) => {
+                setDateFilter(val);
+                if (val !== 'custom') setCustomDate('');
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          {dateFilter === 'custom' && (
+            <input
+              type="date"
+              aria-label="Filter by specific date"
+              className={styles.dateInput}
+              value={customDate}
+              onChange={(e) => {
+                setCustomDate(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+          )}
+
+          <button type="button" className={styles.btnRefresh} onClick={loadMembers}>
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
+
+        <MembersTable
+          members={filteredMembers}
+          loading={loading}
+          currentPage={currentPage}
+          perPage={PER_PAGE}
+          resendingId={resendingId}
+          onPageChange={(page) => {
+            setCurrentPage(page);
+            window.scrollTo(0, 0);
+          }}
+          onPreviewFile={handlePreviewFile}
+          onOpenCard={handleOpenCard}
+          onReview={setReviewingMember}
+          onPreviewCard={setPreviewingCardMember}
+          onResendEmail={handleRetryEmail}
+          onEdit={setEditingMember}
+          onDelete={setDeletingMember}
+        />
+      </main>
+
+      <ReviewApplicationModal
+        member={reviewingMember}
+        getToken={getFreshToken}
+        onClose={() => setReviewingMember(null)}
+        onApprove={handleApproveApplication}
+        onReject={handleRejectApplication}
+        onRetryEmail={handleRetryEmail}
+      />
+
+      <CardPreviewModal
+        member={previewingCardMember}
+        getToken={getFreshToken}
+        onClose={() => setPreviewingCardMember(null)}
+        onCardRegenerated={loadMembers}
+      />
+
+      <EditMemberModal
+        member={editingMember}
+        onClose={() => setEditingMember(null)}
+        onSave={handleSaveEdit}
+      />
+
+      <DeleteConfirmModal
+        member={deletingMember}
+        onClose={() => setDeletingMember(null)}
+        onConfirm={handleConfirmDelete}
+      />
+
+      <ImagePreviewModal preview={imagePreview} onClose={() => setImagePreview(null)} />
+
+      {toast && (
+        <div
+          className={`${styles.toast} ${
+            toast.type === 'success' ? styles.toastSuccess : styles.toastError
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+    </>
+  );
+}

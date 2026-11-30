@@ -1,0 +1,61 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
+import { CONFIG } from '@/lib/config';
+
+const ALLOWED_BUCKETS = new Set<string>([
+  CONFIG.BUCKET_AADHAR,
+  CONFIG.BUCKET_SELFIE,
+  CONFIG.BUCKET_PAYMENTS,
+]);
+
+const MAX_BYTES = 10 * 1024 * 1024; // 10MB
+
+export async function POST(request: NextRequest) {
+  try {
+    const formData = await request.formData();
+    const bucket = String(formData.get('bucket') || '').trim();
+    const path = String(formData.get('path') || '').trim();
+    const file = formData.get('file');
+
+    if (!ALLOWED_BUCKETS.has(bucket)) {
+      return NextResponse.json({ ok: false, error: 'Invalid storage bucket.' }, { status: 400 });
+    }
+
+    if (!path || path.includes('..') || path.startsWith('/')) {
+      return NextResponse.json({ ok: false, error: 'Invalid storage path.' }, { status: 400 });
+    }
+
+    if (!(file instanceof Blob)) {
+      return NextResponse.json({ ok: false, error: 'File is required.' }, { status: 400 });
+    }
+
+    if (file.size === 0 || file.size > MAX_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: 'File size must be between 1 byte and 10MB.' },
+        { status: 400 }
+      );
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const contentType = file.type || 'application/octet-stream';
+
+    const supabase = createServerSupabaseClient();
+    const { data, error } = await supabase.storage.from(bucket).upload(path, buffer, {
+      contentType,
+      upsert: true,
+      cacheControl: '3600',
+    });
+
+    if (error) {
+      return NextResponse.json(
+        { ok: false, error: `Storage upload failed (${bucket}/${path}): ${error.message}` },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, path: data.path });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}

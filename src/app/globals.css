@@ -1,0 +1,154 @@
+/* ============================================================
+   Cheyutha Foundation – Unified Design System (Flat, No Gradients)
+   ============================================================ */
+
+:root {
+  /* Brand Palette */
+  --brand-primary:       #0b4f5c;
+  --brand-primary-hover: #083d47;
+  --brand-secondary:     #0e6b7d;
+  --brand-tint:          #ebf4f5;
+  --brand-tint-border:   #c6dfe3;
+  --brand-accent:        #c2412d;
+  --brand-accent-tint:   #fdf2f0;
+
+  /* Neutrals */
+  --bg-canvas:           #f7f9fa;
+  --bg-surface:          #ffffff;
+  --bg-subtle:           #f1f5f7;
+  --border-subtle:       #e2e8ec;
+  --border-strong:       #cbd5e1;
+
+  /* Typography Ink */
+  --ink-primary:         #102027;
+  --ink-secondary:       #3e505b;
+  --ink-muted:           #64748b;
+
+  /* Semantic Status */
+  --status-success:      #16794f;
+  --status-success-bg:   #ecfdf3;
+  --status-success-bdr:  #a7f3d0;
+  --status-warning:      #b45309;
+  --status-warning-bg:   #fffbeb;
+  --status-warning-bdr:  #fde68a;
+  --status-danger:       #b91c1c;
+  --status-danger-bg:    #fef2f2;
+  --status-danger-bdr:   #fecaca;
+
+  /* Radii & Elevation */
+  --radius-sm:   8px;
+  --radius-md:   12px;
+  --radius-lg:   16px;
+  --radius-xl:   20px;
+  --shadow-xs:   0 1px 2px rgba(16, 32, 39, 0.05);
+  --shadow-sm:   0 2px 8px rgba(16, 32, 39, 0.06);
+  --shadow-md:   0 8px 24px rgba(16, 32, 39, 0.08);
+  --shadow-lg:   0 16px 40px rgba(16, 32, 39, 0.1);
+
+  /* Fonts */
+  --font-sans:   var(--font-body), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-head:   var(--font-display), var(--font-body), sans-serif;
+  --font-code:   var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  line-height: 1.6;
+  font-size: 15px;
+}
+
+a {
+  color: var(--brand-secondary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-secondary);
+  outline-offset: 2px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Shared container for Verify & Success pages */
+.page-wrap {
+  max-width: 720px;
+  margin: 40px auto 64px;
+  padding: 0 20px;
+}
+
+.page-wrap-wide {
+  max-width: 1120px;
+  margin: 40px auto 64px;
+  padding: 0 20px;
+}
+
+.page-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.page-card-header {
+  background: var(--brand-primary);
+  padding: 28px 32px;
+  color: #ffffff;
+  border-bottom: 3px solid var(--brand-accent);
+}
+
+.page-card-header h1 {
+  font-family: var(--font-head);
+  font-size: clamp(22px, 3vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+
+.page-card-header p {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.page-card-body {
+  padding: 32px;
+}
+
+@media (max-width: 600px) {
+  .page-wrap {
+    margin: 24px auto 48px;
+    padding: 0 14px;
+  }
+
+  .page-card-header,
+  .page-card-body {
+    padding: 22px 18px;
+  }
+}

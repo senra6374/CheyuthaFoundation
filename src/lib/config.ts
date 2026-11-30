@@ -1,0 +1,17 @@
+export const CONFIG = {
+  SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+  SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+  BUCKET_AADHAR: 'aadhar',
+  BUCKET_SELFIE: 'selfie',
+  BUCKET_CARDS: 'cards',
+  BUCKET_PAYMENTS: process.env.NEXT_PUBLIC_BUCKET_PAYMENTS || 'payment-screenshots',
+  FN_CREATE_MEMBER: 'create-member-id',
+  FN_SEND_EMAIL: 'send-card-email',
+  EMAIL_API_URL: '/api/send-card-email',
+  UPI_ID: process.env.NEXT_PUBLIC_UPI_ID || 'cheyuthafoundation@sbi',
+  UPI_PAYEE_NAME: process.env.NEXT_PUBLIC_UPI_PAYEE_NAME || 'Cheyutha Foundation',
+  UPI_QR_IMAGE_URL: process.env.NEXT_PUBLIC_UPI_QR_IMAGE_URL || '',
+  MEMBERSHIP_FEE_INR: 200,
+  MEMBERSHIP_DURATION_YEARS: 1,
+  YEAR_PREFIX: String(new Date().getFullYear()).slice(-2),
+} as const;

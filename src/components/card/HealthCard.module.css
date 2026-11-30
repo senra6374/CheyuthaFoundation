@@ -1,0 +1,501 @@
+.cardOuter {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+/* Fixed 900x558 logical canvas, scaled responsively via container */
+.cardScaleBox {
+  width: 100%;
+  max-width: 900px;
+  aspect-ratio: 900 / 558;
+  position: relative;
+  overflow: hidden;
+}
+
+.cardScaleInner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 900px;
+  height: 558px;
+  transform-origin: top left;
+}
+
+.card {
+  width: 900px;
+  height: 558px;
+  border-radius: 22px;
+  overflow: hidden;
+  position: relative;
+  background: linear-gradient(155deg, #f8fcfd 0%, #ffffff 55%, #eef7f8 100%);
+  border: 1.5px solid #cbe0e4;
+  box-shadow: 0 14px 36px rgba(10, 84, 94, 0.14);
+  font-family: Arial, Helvetica, sans-serif;
+  color: #0b3c44;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* =========================
+   FRONT SIDE
+   ========================= */
+.frontHeader {
+  position: relative;
+  height: 112px;
+  background: linear-gradient(120deg, #07454f 0%, #0b5c68 65%, #0e6f7c 100%);
+  padding: 0 34px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+.frontHeaderWave {
+  position: absolute;
+  top: 96px;
+  left: 0;
+  width: 100%;
+  height: 44px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.logoCircleWrap {
+  width: 78px;
+  height: 78px;
+  border-radius: 999px;
+  background: #ffffff;
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+}
+
+.logoCircleWrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 999px;
+}
+
+.headerDivider {
+  width: 1.5px;
+  height: 54px;
+  background: rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.headerText {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.orgName {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+
+.orgSub {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  color: #cde8ec;
+  text-transform: uppercase;
+}
+
+.frontBody {
+  position: relative;
+  flex: 1;
+  padding: 28px 38px 20px;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  z-index: 2;
+}
+
+.heartWatermark {
+  position: absolute;
+  right: 36px;
+  top: 22px;
+  width: 180px;
+  height: 180px;
+  opacity: 0.08;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.photoFrame {
+  width: 174px;
+  height: 214px;
+  border-radius: 12px;
+  border: 2.5px solid #0b5c68;
+  background: #e6f2f4;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 6px 18px rgba(10, 84, 94, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+.photoFrame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photoPlaceholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #5b8289;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.memberDetails {
+  flex: 1;
+  min-width: 0;
+  z-index: 1;
+}
+
+.fieldLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #647b82;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.memberName {
+  font-size: 28px;
+  font-weight: 800;
+  color: #083d46;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  line-height: 1.15;
+  margin-bottom: 14px;
+  word-break: break-word;
+}
+
+.memberIdPill {
+  display: inline-block;
+  background: #dff0f3;
+  border: 1px solid #b8dde3;
+  color: #084852;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  padding: 6px 18px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.metaBlock {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.metaDivider {
+  width: 1.5px;
+  height: 32px;
+  background: #c8dfe3;
+}
+
+.metaIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #e6f4f6;
+  color: #0b5c68;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.metaLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #647b82;
+  text-transform: uppercase;
+}
+
+.metaValue {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0b3c44;
+  margin-top: 1px;
+}
+
+.expiryPill {
+  background: #dff0f3;
+  padding: 5px 11px;
+  border-radius: 8px;
+}
+
+.frontFooter {
+  position: relative;
+  height: 86px;
+  background: linear-gradient(120deg, #07454f 0%, #0b5c68 70%, #0e6f7c 100%);
+  padding: 0 34px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  color: #ffffff;
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+.footerHeartWrap {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #ffffff;
+}
+
+.footerDivider {
+  width: 1.5px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.footerTextCol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.footerTagline {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.footerContactRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #d8eef1;
+}
+
+.contactChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.contactSep {
+  opacity: 0.45;
+}
+
+/* =========================
+   BACK SIDE
+   ========================= */
+.backWaveTopRight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 260px;
+  height: 180px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.backWaveBottomRight {
+  position: absolute;
+  bottom: 76px;
+  right: 0;
+  width: 240px;
+  height: 140px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.backHeader {
+  position: relative;
+  padding: 24px 36px 12px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  z-index: 2;
+}
+
+.backIconCircle {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: #e2f2f5;
+  color: #0b5c68;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.backHeaderDivider {
+  width: 2px;
+  height: 44px;
+  background: #b8dce2;
+  flex-shrink: 0;
+}
+
+.backTitle {
+  font-size: 22px;
+  font-weight: 800;
+  color: #083d46;
+  line-height: 1.15;
+}
+
+.backSub {
+  font-size: 13px;
+  color: #526e75;
+  margin-top: 3px;
+}
+
+.backBody {
+  position: relative;
+  flex: 1;
+  padding: 6px 36px 18px;
+  display: grid;
+  grid-template-columns: 1.35fr 0.78fr;
+  gap: 28px;
+  align-items: center;
+  z-index: 2;
+}
+
+.benefitsCol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.benefitCard {
+  background: #f2f9fa;
+  border: 1px solid #d9ecee;
+  border-radius: 12px;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.benefitIconBadge {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #dff0f3;
+  color: #0b5c68;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.benefitDivider {
+  width: 1.5px;
+  height: 26px;
+  background: #c7e0e4;
+  flex-shrink: 0;
+}
+
+.benefitTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #083d46;
+  line-height: 1.2;
+}
+
+.benefitSub {
+  font-size: 11.5px;
+  color: #4f6c73;
+  margin-top: 1px;
+}
+
+.qrCard {
+  background: #ffffff;
+  border: 1.5px solid #cbe0e4;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 10px 26px rgba(10, 84, 94, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.qrCardHeader {
+  width: 100%;
+  background: linear-gradient(120deg, #07454f 0%, #0b5c68 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  padding: 11px 12px;
+}
+
+.qrCodeFrame {
+  padding: 18px 20px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+}
+
+.qrScanLabel {
+  width: 100%;
+  border-top: 1px solid #e2eff1;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0b5c68;
+}
+
+.backFooter {
+  position: relative;
+  height: 82px;
+  background: linear-gradient(120deg, #07454f 0%, #0b5c68 70%, #0e6f7c 100%);
+  padding: 0 34px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  color: #ffffff;
+  z-index: 2;
+  flex-shrink: 0;
+}
