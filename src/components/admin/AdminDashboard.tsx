@@ -47,6 +47,7 @@ const DATE_FILTER_OPTIONS: SelectOption[] = [
 export function AdminDashboard() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,28 +112,39 @@ export function AdminDashboard() {
   }, [paymentFilter, membershipFilter, getFreshToken, showToast]);
 
   useEffect(() => {
-    const supabase = getSupabaseClient();
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
-        router.replace('/admin/login');
-      } else {
-        setAccessToken(data.session.access_token);
-        setAuthChecked(true);
-        loadMembers();
-      }
-    });
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const supabase = getSupabaseClient();
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (!data.session) {
+            router.replace('/admin/login');
+          } else {
+            setAccessToken(data.session.access_token);
+            setAuthChecked(true);
+            loadMembers();
+          }
+        })
+        .catch((err) => {
+          setConfigError(err instanceof Error ? err.message : 'Unable to verify admin session.');
+        });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session) {
-        setAccessToken(null);
-        router.replace('/admin/login');
-      } else {
-        setAccessToken(session.access_token);
-      }
-    });
+      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!session) {
+          setAccessToken(null);
+          router.replace('/admin/login');
+        } else {
+          setAccessToken(session.access_token);
+        }
+      });
+      unsubscribe = () => listener.subscription.unsubscribe();
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : 'Supabase configuration missing.');
+    }
 
     return () => {
-      listener.subscription.unsubscribe();
+      unsubscribe?.();
     };
   }, [router, loadMembers]);
 
@@ -413,6 +425,25 @@ export function AdminDashboard() {
       showToast('Delete failed: ' + msg, 'error');
     }
   };
+
+  if (configError) {
+    return (
+      <div className={styles.loginScreen}>
+        <div className={styles.loginBox} style={{ textAlign: 'center' }}>
+          <h2>Admin Configuration Error</h2>
+          <p>{configError}</p>
+          <p style={{ fontSize: '0.85rem', marginTop: 8 }}>
+            Ensure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{' '}
+            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> (or <code>SUPABASE_URL</code> /{' '}
+            <code>SUPABASE_ANON_KEY</code>) are set in Vercel Environment Variables, then redeploy.
+          </p>
+          <Link href="/" className={styles.btnPublicSite} style={{ marginTop: 14, display: 'inline-block' }}>
+            Return to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!authChecked) {
     return (

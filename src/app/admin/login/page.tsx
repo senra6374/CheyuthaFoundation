@@ -15,12 +15,16 @@ export default function AdminLoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const supabase = getSupabaseClient();
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) {
-        router.replace('/admin');
-      }
-    });
+    try {
+      const supabase = getSupabaseClient();
+      supabase.auth.getSession().then(({ data }) => {
+        if (data.session) {
+          router.replace('/admin');
+        }
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Supabase configuration missing.');
+    }
   }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
