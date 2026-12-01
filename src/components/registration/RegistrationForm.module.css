@@ -12,7 +12,7 @@
   display: grid;
   grid-template-columns: 1.25fr 0.85fr;
   gap: 44px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .heroInner > div {
@@ -51,7 +51,7 @@
 
 .heroDesc {
   font-size: 15.5px;
-  line-height: 1.7;
+  line-height: 1.45;
   color: rgba(255, 255, 255, 0.88);
   margin-bottom: 24px;
   max-width: 580px;
@@ -105,6 +105,9 @@
   padding: 26px;
   box-shadow: var(--shadow-lg);
   border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 .heroCardTitle {
@@ -158,6 +161,7 @@
   justify-content: center;
   gap: 8px;
   width: 100%;
+  margin-top: auto;
   padding: 12px 20px;
   background: var(--brand-accent);
   color: #ffffff;
