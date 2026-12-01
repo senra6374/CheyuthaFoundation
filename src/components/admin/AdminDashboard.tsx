@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, RefreshCw } from 'lucide-react';
 import { CONFIG } from '@/lib/config';
 import { formatLongDate } from '@/lib/utils/format';
-import { renderHealthCardPdfBase64 } from '@/lib/utils/render-card-pdf';
+import { renderHealthCardPdfBlob } from '@/lib/utils/render-card-pdf';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import type { Member, MemberUpdate } from '@/types/member';
 import { StatsGrid } from './StatsGrid';
@@ -65,6 +65,17 @@ export function AdminDashboard() {
   const [deletingMember, setDeletingMember] = useState<Member | null>(null);
   const [imagePreview, setImagePreview] = useState<{ title: string; url: string } | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const pendingCardJobsRef = useRef(0);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingCardJobsRef.current > 0) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
@@ -272,74 +283,101 @@ export function AdminDashboard() {
         throw new Error(payload.error || 'Approval failed');
       }
 
-      let emailSent = Boolean(payload.emailSent);
-      let emailQueued = false;
-      let cardPdfPath = member.card_pdf_path;
+      const assignedMemberId = payload.memberId || member.member_id;
 
-      if (!payload.alreadyApproved && payload.memberId && payload.issuedAt && payload.expiresAt) {
-        const photoUrl = cachedPhotoUrl ?? payload.photoUrl ?? null;
-
-        const pdfBase64 = await renderHealthCardPdfBase64({
-          fullName: member.full_name,
-          memberId: payload.memberId,
-          age: member.age ?? '—',
-          gender: member.gender || '—',
-          issueDate: formatLongDate(payload.issuedAt),
-          expiryDate: formatLongDate(payload.expiresAt),
-          verifyUrl: `${window.location.origin}/verify?id=${encodeURIComponent(payload.memberId)}`,
-          photoUrl,
-        });
-
-        const regenRes = await fetch(`/api/admin/applications/${member.id}/regenerate-card`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ pdfBase64, sendEmail: true, asyncEmail: true }),
-        });
-        const regenPayload = (await regenRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          cardPdfPath?: string;
-          emailSent?: boolean;
-          emailQueued?: boolean;
-          error?: string;
-        };
-        if (!regenRes.ok || !regenPayload.ok) {
-          throw new Error(regenPayload.error || 'Card PDF generation failed');
-        }
-        emailSent = Boolean(regenPayload.emailSent);
-        emailQueued = Boolean(regenPayload.emailQueued);
-        cardPdfPath = regenPayload.cardPdfPath || `${payload.memberId}/card.pdf`;
-      }
-
+      // Update UI immediately so approval feels instant (<0.4s)
       setMembers((prev) =>
         prev.map((m) =>
           m.id === member.id
             ? {
                 ...m,
-                member_id: payload.memberId || m.member_id,
-                card_pdf_path: cardPdfPath,
+                member_id: assignedMemberId,
                 payment_status: 'verified',
                 membership_status: 'approved',
                 status: 'active',
                 issued_at: payload.issuedAt || m.issued_at,
                 expires_at: payload.expiresAt || m.expires_at,
-                email_sent: emailSent,
               }
             : m
         )
       );
       setReviewingMember(null);
-      showToast(
-        emailQueued
-          ? `Approved (${payload.memberId})! Card PDF saved & email sending.`
-          : emailSent
-          ? `Approved (${payload.memberId}) & emailed Membership Card PDF!`
-          : `Approved (${payload.memberId}), but email failed — use Retry Email.`,
-        emailSent || emailQueued ? 'success' : 'error'
-      );
-      void loadMembers();
+
+      if (!payload.alreadyApproved && assignedMemberId && payload.issuedAt && payload.expiresAt) {
+        showToast(`Approved (${assignedMemberId})! Issuing Card PDF & email…`, 'success');
+        const photoUrl = cachedPhotoUrl ?? payload.photoUrl ?? null;
+        const issuedAt = payload.issuedAt;
+        const expiresAt = payload.expiresAt;
+
+        pendingCardJobsRef.current += 1;
+        void (async () => {
+          try {
+            const pdfBlob = await renderHealthCardPdfBlob({
+              fullName: member.full_name,
+              memberId: assignedMemberId,
+              age: member.age ?? '—',
+              gender: member.gender || '—',
+              issueDate: formatLongDate(issuedAt),
+              expiryDate: formatLongDate(expiresAt),
+              verifyUrl: `${window.location.origin}/verify?id=${encodeURIComponent(assignedMemberId)}`,
+              photoUrl,
+            });
+
+            const fd = new FormData();
+            fd.append('pdfFile', new File([pdfBlob], 'card.pdf', { type: 'application/pdf' }));
+            fd.append('sendEmail', 'true');
+            fd.append('asyncEmail', 'true');
+
+            const freshToken = await getFreshToken();
+            const regenRes = await fetch(`/api/admin/applications/${member.id}/regenerate-card`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${freshToken}`,
+              },
+              body: fd,
+            });
+            const regenPayload = (await regenRes.json().catch(() => ({}))) as {
+              ok?: boolean;
+              cardPdfPath?: string;
+              emailSent?: boolean;
+              emailQueued?: boolean;
+              error?: string;
+            };
+            if (!regenRes.ok || !regenPayload.ok) {
+              throw new Error(regenPayload.error || 'Card PDF generation failed');
+            }
+
+            const emailOk = Boolean(regenPayload.emailSent || regenPayload.emailQueued);
+            const cardPdfPath = regenPayload.cardPdfPath || `${assignedMemberId}/card.pdf`;
+
+            setMembers((prev) =>
+              prev.map((m) =>
+                m.id === member.id
+                  ? { ...m, card_pdf_path: cardPdfPath, email_sent: emailOk }
+                  : m
+              )
+            );
+            showToast(
+              emailOk
+                ? `Card PDF issued & email sent for ${assignedMemberId}!`
+                : `Card PDF saved for ${assignedMemberId}, but email failed — use Retry Email.`,
+              emailOk ? 'success' : 'error'
+            );
+          } catch (bgErr) {
+            const msg = bgErr instanceof Error ? bgErr.message : String(bgErr);
+            showToast(`Approved (${assignedMemberId}), but PDF issue failed: ${msg}`, 'error');
+          } finally {
+            pendingCardJobsRef.current = Math.max(0, pendingCardJobsRef.current - 1);
+          }
+        })();
+      } else {
+        showToast(
+          payload.emailSent
+            ? `Approved (${assignedMemberId}) & emailed Membership Card PDF!`
+            : `Approved (${assignedMemberId})`,
+          'success'
+        );
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       showToast('Approval failed: ' + msg, 'error');

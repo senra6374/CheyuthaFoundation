@@ -36,7 +36,7 @@ export async function generateCardPDF(cardWrapper: HTMLElement): Promise<Blob> {
         backgroundColor: '#ffffff',
         logging: false,
         width: 900,
-        height: 540,
+        height: 558,
         ignoreElements: (el) =>
           el.parentElement === document.body &&
           !el.contains(cardWrapper) &&
@@ -58,7 +58,7 @@ export async function generateCardPDF(cardWrapper: HTMLElement): Promise<Blob> {
   const pageH = 210;
   const margin = 15;
   const cardW = pageW - margin * 2; // 267mm
-  const cardH = cardW * (540 / 900); // ~160mm
+  const cardH = cardW * (558 / 900); // ~165.5mm
   const startY = (pageH - cardH) / 2;
 
   // Page 1: Front card

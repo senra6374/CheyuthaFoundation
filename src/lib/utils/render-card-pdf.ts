@@ -7,12 +7,12 @@ import { generateCardPDF } from './pdf-generator';
 
 /**
  * Renders the exact Admin Panel <HealthCard side="both" /> component offscreen
- * at full 900x540 resolution, captures it with html2canvas + jsPDF, and returns
- * the PDF as a base64-encoded string.
+ * at full 900x558 resolution, captures it with html2canvas + jsPDF, and returns
+ * the PDF Blob.
  */
-export async function renderHealthCardPdfBase64(
+export async function renderHealthCardPdfBlob(
   props: Omit<HealthCardProps, 'side'>
-): Promise<string> {
+): Promise<Blob> {
   const container = document.createElement('div');
   container.style.position = 'fixed';
   container.style.left = '-99999px';
@@ -38,17 +38,23 @@ export async function renderHealthCardPdfBase64(
       });
     });
 
-    const pdfBlob = await generateCardPDF(container);
-    const arrayBuffer = await pdfBlob.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-    return btoa(binary);
+    return await generateCardPDF(container);
   } finally {
     root.unmount();
     container.remove();
   }
+}
+
+export async function renderHealthCardPdfBase64(
+  props: Omit<HealthCardProps, 'side'>
+): Promise<string> {
+  const pdfBlob = await renderHealthCardPdfBlob(props);
+  const arrayBuffer = await pdfBlob.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
 }

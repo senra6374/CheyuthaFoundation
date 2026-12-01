@@ -37,11 +37,30 @@ export async function POST(
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      pdfBase64?: string;
-      sendEmail?: boolean;
-      asyncEmail?: boolean;
-    };
+    const contentTypeHeader = request.headers.get('content-type') || '';
+    const isMultipart = contentTypeHeader.includes('multipart/form-data');
+
+    let pdfBase64: string | undefined;
+    let pdfFileBlob: Blob | null = null;
+    let sendEmail = false;
+    let asyncEmail = false;
+
+    if (isMultipart) {
+      const fd = await request.formData();
+      const file = fd.get('pdfFile');
+      pdfFileBlob = file instanceof Blob && file.size > 0 ? file : null;
+      sendEmail = fd.get('sendEmail') === 'true';
+      asyncEmail = fd.get('asyncEmail') === 'true';
+    } else {
+      const body = (await request.json().catch(() => ({}))) as {
+        pdfBase64?: string;
+        sendEmail?: boolean;
+        asyncEmail?: boolean;
+      };
+      pdfBase64 = body.pdfBase64;
+      sendEmail = Boolean(body.sendEmail);
+      asyncEmail = Boolean(body.asyncEmail);
+    }
 
     const issueIso = member.issued_at || member.created_at;
     let expiryIso = member.expires_at;
@@ -56,8 +75,10 @@ export async function POST(
     const verifyUrl = `${request.nextUrl.origin}/verify?id=${encodeURIComponent(member.member_id)}`;
 
     let pdfBuffer: Uint8Array | Buffer;
-    if (body.pdfBase64 && typeof body.pdfBase64 === 'string') {
-      pdfBuffer = Buffer.from(body.pdfBase64, 'base64');
+    if (pdfFileBlob) {
+      pdfBuffer = Buffer.from(await pdfFileBlob.arrayBuffer());
+    } else if (pdfBase64 && typeof pdfBase64 === 'string') {
+      pdfBuffer = Buffer.from(pdfBase64, 'base64');
     } else {
       let photoBytes: Uint8Array | null = null;
       if (member.selfie_path) {
@@ -110,13 +131,13 @@ export async function POST(
     let emailError: string | null = null;
     let emailQueued = false;
 
-    if (body.sendEmail && member.email) {
+    if (sendEmail && member.email) {
       const mailConfigured = Boolean(
         (process.env.GMAIL_USER || '').trim() &&
           (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
       );
 
-      if (body.asyncEmail && mailConfigured) {
+      if (asyncEmail && mailConfigured) {
         emailQueued = true;
         emailSent = true;
         const emailPdfBuffer = Buffer.from(pdfBuffer);

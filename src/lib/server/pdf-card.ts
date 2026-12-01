@@ -408,60 +408,70 @@ export async function generateMembershipCardPdf(
     borderWidth: 1.5,
   });
 
-  // Decorative top-right teal corner accent
+  // Back Header band (matching front teal/green header)
+  const backHeaderH = 68;
   backPage.drawRectangle({
-    x: cardX + cardW - 110,
-    y: cardY + cardH - 14,
-    width: 110,
-    height: 14,
-    color: tealMid,
+    x: cardX,
+    y: cardY + cardH - backHeaderH,
+    width: cardW,
+    height: backHeaderH,
+    color: tealDark,
   });
-
-  // Back Header
-  backPage.drawCircle({
-    x: cardX + 52,
-    y: cardY + cardH - 42,
-    size: 20,
+  backPage.drawRectangle({
+    x: cardX,
+    y: cardY + cardH - backHeaderH - 4,
+    width: cardW,
+    height: 4,
     color: aquaSoft,
   });
+
+  // Back Header badge + text
+  backPage.drawCircle({
+    x: cardX + 48,
+    y: cardY + cardH - backHeaderH / 2,
+    size: 19,
+    color: tealMid,
+    borderColor: lightText,
+    borderWidth: 1,
+  });
   backPage.drawText('CF', {
-    x: cardX + 43,
-    y: cardY + cardH - 46,
+    x: cardX + 39.5,
+    y: cardY + cardH - backHeaderH / 2 - 4,
     size: 12,
     font: fontBold,
-    color: tealDark,
+    color: white,
   });
 
   backPage.drawLine({
-    start: { x: cardX + 86, y: cardY + cardH - 22 },
-    end: { x: cardX + 86, y: cardY + cardH - 60 },
-    thickness: 1.5,
-    color: aquaBorder,
+    start: { x: cardX + 82, y: cardY + cardH - 16 },
+    end: { x: cardX + 82, y: cardY + cardH - backHeaderH + 16 },
+    thickness: 1.2,
+    color: aquaWave,
   });
 
   backPage.drawText('Membership Benefits & Verification', {
-    x: cardX + 100,
-    y: cardY + cardH - 38,
-    size: 18,
+    x: cardX + 96,
+    y: cardY + cardH - 30,
+    size: 17.5,
     font: fontBold,
-    color: ink,
+    color: white,
   });
   backPage.drawText('Be a part of our growing community and enjoy exclusive benefits', {
-    x: cardX + 100,
-    y: cardY + cardH - 56,
-    size: 10.5,
+    x: cardX + 96,
+    y: cardY + cardH - 48,
+    size: 10.2,
     font: fontRegular,
-    color: muted,
+    color: lightText,
   });
 
   // Left: 6 Benefit Pill Cards
   const pillX = cardX + 32;
   const pillW = 408;
-  const pillH = 40;
-  const startPillY = cardY + cardH - 120;
+  const pillH = 38;
+  const startPillY = cardY + cardH - 126;
 
   BENEFITS.forEach((b, idx) => {
-    const py = startPillY - idx * 46.5;
+    const py = startPillY - idx * 45;
     backPage.drawRectangle({
       x: pillX,
       y: py,

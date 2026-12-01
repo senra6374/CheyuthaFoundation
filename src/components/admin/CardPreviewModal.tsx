@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Download, RefreshCw, IdCard } from 'lucide-react';
 import { CONFIG } from '@/lib/config';
 import { formatLongDate } from '@/lib/utils/format';
-import { renderHealthCardPdfBase64 } from '@/lib/utils/render-card-pdf';
+import { renderHealthCardPdfBlob } from '@/lib/utils/render-card-pdf';
 import { HealthCard } from '@/components/card/HealthCard';
 import type { Member } from '@/types/member';
 import styles from './AdminDashboard.module.css';
@@ -95,7 +95,7 @@ export function CardPreviewModal({
     setRegenerating(true);
     setStatusMsg(null);
     try {
-      const pdfBase64 = await renderHealthCardPdfBase64({
+      const pdfBlob = await renderHealthCardPdfBlob({
         fullName: member.full_name,
         memberId: displayMemberId,
         age: member.age ?? '—',
@@ -106,14 +106,16 @@ export function CardPreviewModal({
         photoUrl,
       });
 
+      const fd = new FormData();
+      fd.append('pdfFile', new File([pdfBlob], 'card.pdf', { type: 'application/pdf' }));
+
       const token = await getToken();
       const res = await fetch(`/api/admin/applications/${member.id}/regenerate-card`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ pdfBase64 }),
+        body: fd,
       });
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;

@@ -259,19 +259,10 @@ export function HealthCard({
       {showBack && (
         <ScaledCardFrame>
           <div className={styles.card} data-card-side="back">
-            {/* Decorative Aqua Waves */}
-            <svg className={styles.backWaveTopRight} viewBox="0 0 260 180" aria-hidden="true">
-              <path d="M90,0 C170,35 220,90 260,150 L260,0 Z" fill="#0b5c68" opacity="0.12" />
-              <path d="M140,0 C200,30 235,70 260,115 L260,0 Z" fill="#0b5c68" opacity="0.85" />
-            </svg>
-            <svg className={styles.backWaveBottomRight} viewBox="0 0 240 140" aria-hidden="true">
-              <path d="M0,140 C90,120 170,70 240,10 L240,140 Z" fill="#7ac4ce" opacity="0.24" />
-            </svg>
-
             {/* Back Header */}
             <div className={styles.backHeader}>
               <div className={styles.backIconCircle}>
-                <Users size={25} />
+                <Users size={24} />
               </div>
               <div className={styles.backHeaderDivider} />
               <div>
@@ -281,6 +272,29 @@ export function HealthCard({
                 </div>
               </div>
             </div>
+
+            {/* Subtle Aqua Wave Curve below Back Header */}
+            <svg
+              className={styles.backHeaderWave}
+              viewBox="0 0 900 40"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M0,10 C240,34 580,-4 900,18 L900,0 L0,0 Z"
+                fill="#0b5c68"
+                opacity="0.2"
+              />
+              <path
+                d="M0,16 C300,40 640,4 900,24 L900,0 L0,0 Z"
+                fill="#7ac4ce"
+                opacity="0.18"
+              />
+            </svg>
+
+            <svg className={styles.backWaveBottomRight} viewBox="0 0 240 140" aria-hidden="true">
+              <path d="M0,140 C90,120 170,70 240,10 L240,140 Z" fill="#7ac4ce" opacity="0.24" />
+            </svg>
 
             {/* Back Body */}
             <div className={styles.backBody}>
