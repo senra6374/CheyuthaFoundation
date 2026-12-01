@@ -66,7 +66,7 @@ export const step2Schema = z.object({
     .boolean()
     .refine(
       (val) => val === true,
-      'Please confirm that you have completed the ₹200 payment and uploaded the screenshot.'
+      'Please confirm that you have completed the ₹250 payment and uploaded the screenshot.'
     ),
 });
 

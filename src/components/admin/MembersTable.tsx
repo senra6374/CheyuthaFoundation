@@ -140,7 +140,7 @@ export function MembersTable({
                           className={`${styles.fileBtn} ${styles.fileCard}`}
                           onClick={() => onReview(m)}
                         >
-                          ₹200 Proof
+                          ₹250 Proof
                         </button>
                       ) : (
                         <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>
@@ -298,7 +298,7 @@ export function MembersTable({
                     className={`${styles.fileBtn} ${styles.fileCard}`}
                     onClick={() => onReview(m)}
                   >
-                    ₹200 Proof
+                    ₹250 Proof
                   </button>
                 ) : (
                   <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>

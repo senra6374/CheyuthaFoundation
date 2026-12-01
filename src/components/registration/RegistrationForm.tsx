@@ -187,7 +187,7 @@ export function RegistrationForm() {
     const valid = await trigger(['paymentScreenshot', 'paymentConfirmed']);
     if (!valid) {
       setGlobalError(
-        'Please upload your ₹200 payment screenshot and confirm the payment checkbox.'
+        'Please upload your ₹250 payment screenshot and confirm the payment checkbox.'
       );
       return;
     }
@@ -638,7 +638,7 @@ export function RegistrationForm() {
 
               <div className={styles.actionBar}>
                 <span style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
-                  Next step: Pay the ₹200 annual fee via UPI and upload your payment screenshot.
+                  Next step: Pay the ₹250 annual fee via UPI and upload your payment screenshot.
                 </span>
                 <div className={styles.navBtns}>
                   <button type="button" className={styles.submitBtn} onClick={goToStep2}>
@@ -656,7 +656,7 @@ export function RegistrationForm() {
           {step === 2 && (
             <div className={styles.stepPanel}>
               <div className={styles.formHeader}>
-                <h2>Step 2 — UPI Payment (₹200 / 1 Year)</h2>
+                <h2>Step 2 — UPI Payment (₹250 / 1 Year)</h2>
                 <p>Scan the official QR code or pay via UPI ID, then upload your payment proof</p>
               </div>
 
@@ -666,10 +666,10 @@ export function RegistrationForm() {
                     <div>
                       <div className={styles.feeLabel}>Membership Fee (1 Year Validity)</div>
                       <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                        ₹200 per person • Manual admin verification
+                        ₹250 per person • Manual admin verification
                       </div>
                     </div>
-                    <div className={styles.feeAmount}>₹200</div>
+                    <div className={styles.feeAmount}>₹250</div>
                   </div>
 
                   <div className={styles.qrCard}>
@@ -717,7 +717,7 @@ export function RegistrationForm() {
                   <ol className={styles.instructionsList}>
                     <li>Open Google Pay, PhonePe, Paytm, or BHIM on your phone.</li>
                     <li>
-                      Scan the QR code above or send <strong>₹200</strong> to{' '}
+                      Scan the QR code above or send <strong>₹250</strong> to{' '}
                       <strong>{CONFIG.UPI_ID}</strong>.
                     </li>
                     <li>
@@ -818,7 +818,7 @@ export function RegistrationForm() {
                     <label className={styles.checkboxLabel}>
                       <input type="checkbox" {...register('paymentConfirmed')} />
                       <span>
-                        I have completed the payment of ₹200 and uploaded the payment screenshot.{' '}
+                        I have completed the payment of ₹250 and uploaded the payment screenshot.{' '}
                         <span className={styles.req}>*</span>
                       </span>
                     </label>
@@ -962,7 +962,7 @@ export function RegistrationForm() {
                     </div>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Membership Fee</span>
-                      <span className={styles.reviewVal}>₹200</span>
+                      <span className={styles.reviewVal}>₹250</span>
                     </div>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Payment Proof</span>

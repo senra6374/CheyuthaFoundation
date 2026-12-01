@@ -51,7 +51,7 @@ export async function sendApplicationReceivedEmail(params: {
         <div style="background: #ebf4f5; border: 1px solid #c6dfe3; border-radius: 8px; padding: 16px; margin: 16px 0;">
           <p style="margin: 4px 0;"><strong>Application Reference ID:</strong> ${safeAppId}</p>
           <p style="margin: 4px 0;"><strong>Applicant Name:</strong> ${safeName}</p>
-          <p style="margin: 4px 0;"><strong>Membership Fee:</strong> ₹200</p>
+          <p style="margin: 4px 0;"><strong>Membership Fee:</strong> ₹250</p>
           <p style="margin: 4px 0;"><strong>Membership Duration:</strong> 1 Year</p>
           <p style="margin: 4px 0;"><strong>Payment Status:</strong> Under Review</p>
         </div>
@@ -104,7 +104,7 @@ export async function sendPaymentApprovedCardEmail(params: {
       <div style="font-family: Arial, sans-serif; color: #102027; line-height: 1.6; max-width: 600px;">
         <h2 style="color: #0b4f5c; margin-bottom: 8px;">Cheyutha Foundation for Organ Transplants</h2>
         <p>Dear ${safeName},</p>
-        <p>Great news! Your ₹200 membership payment has been <strong>verified</strong> and your membership is now <strong>approved</strong>.</p>
+        <p>Great news! Your ₹250 membership payment has been <strong>verified</strong> and your membership is now <strong>approved</strong>.</p>
         <div style="background: #ecfdf3; border: 1px solid #a7f3d0; border-radius: 8px; padding: 16px; margin: 16px 0;">
           <p style="margin: 4px 0;"><strong>Official Membership ID:</strong> ${safeMemberId}</p>
           <p style="margin: 4px 0;"><strong>Application Reference:</strong> ${safeAppId}</p>
@@ -159,7 +159,7 @@ export async function sendPaymentRejectedEmail(params: {
           <p style="margin: 0 0 6px 0;"><strong>Reason for Rejection:</strong></p>
           <p style="margin: 0;">${safeReason}</p>
         </div>
-        <p><strong>How to resolve:</strong> Please upload a clear screenshot of your ₹200 UPI payment (showing the transaction ID/UTR and status) using the link below:</p>
+        <p><strong>How to resolve:</strong> Please upload a clear screenshot of your ₹250 UPI payment (showing the transaction ID/UTR and status) using the link below:</p>
         <p>
           <a href="${safeUrl}" style="display: inline-block; background: #0b4f5c; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: bold;">Resubmit Payment Screenshot</a>
         </p>

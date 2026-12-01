@@ -11,7 +11,7 @@ export const CONFIG = {
   UPI_ID: process.env.NEXT_PUBLIC_UPI_ID || 'cheyuthafoundation@sbi',
   UPI_PAYEE_NAME: process.env.NEXT_PUBLIC_UPI_PAYEE_NAME || 'Cheyutha Foundation',
   UPI_QR_IMAGE_URL: process.env.NEXT_PUBLIC_UPI_QR_IMAGE_URL || '',
-  MEMBERSHIP_FEE_INR: 200,
+  MEMBERSHIP_FEE_INR: 250,
   MEMBERSHIP_DURATION_YEARS: 1,
   YEAR_PREFIX: String(new Date().getFullYear()).slice(-2),
 } as const;

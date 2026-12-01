@@ -148,7 +148,7 @@ export function ReviewApplicationModal({
           <div>
             <label>Fee &amp; Duration</label>
             <div style={{ fontSize: '0.85rem' }}>
-              ₹{member.payment_amount || 200} / {member.membership_duration_years || 1} Year
+              ₹{member.payment_amount || 250} / {member.membership_duration_years || 1} Year
             </div>
           </div>
           <div className={styles.full}>

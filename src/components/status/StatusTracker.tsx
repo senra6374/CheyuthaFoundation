@@ -223,7 +223,7 @@ export function StatusTracker() {
               </p>
               <div className={styles.resubmitArea}>
                 <label htmlFor="resubmitPayment" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Upload a clear ₹200 UPI payment screenshot (JPG, PNG, or PDF):
+                  Upload a clear ₹250 UPI payment screenshot (JPG, PNG, or PDF):
                 </label>
                 <input
                   id="resubmitPayment"
@@ -255,7 +255,7 @@ export function StatusTracker() {
               <div className={styles.timelineContent}>
                 <div className={styles.timelineTitle}>1. Registration Submitted</div>
                 <div className={styles.timelineDesc}>
-                  Application details, documents, and ₹200 payment screenshot received.
+                  Application details, documents, and ₹250 payment screenshot received.
                 </div>
                 <div className={styles.timelineTime}>{formatDate(member.created_at)}</div>
               </div>
@@ -291,7 +291,7 @@ export function StatusTracker() {
                     ? 'Payment was rejected. Please resubmit your payment screenshot above.'
                     : isVerified
                     ? 'Admin review completed.'
-                    : 'Our admin team is verifying your ₹200 UPI payment screenshot.'}
+                    : 'Our admin team is verifying your ₹250 UPI payment screenshot.'}
                 </div>
               </div>
             </li>
@@ -311,7 +311,7 @@ export function StatusTracker() {
                 <div className={styles.timelineTitle}>3. Payment Verified</div>
                 <div className={styles.timelineDesc}>
                   {isVerified
-                    ? '₹200 membership payment verified by administrator.'
+                    ? '₹250 membership payment verified by administrator.'
                     : 'Pending manual payment verification.'}
                 </div>
                 {member.verified_at && (

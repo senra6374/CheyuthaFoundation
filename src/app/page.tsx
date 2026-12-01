@@ -82,7 +82,7 @@ export default function HomePage() {
           <aside className={styles.heroCard} aria-label="How registration works">
             <h2 className={styles.heroCardTitle}>Get Your Membership Card</h2>
             <p className={styles.heroCardSub}>
-              ₹200 per year • Official PDF card &amp; QR verification
+              ₹250 per year • Official PDF card &amp; QR verification
             </p>
             <ol className={styles.stepList}>
               <li>
@@ -91,7 +91,7 @@ export default function HomePage() {
               </li>
               <li>
                 <span className={styles.stepNum}>2</span>
-                <span>Pay the ₹200 annual fee via UPI and upload the payment screenshot.</span>
+                <span>Pay the ₹250 annual fee via UPI and upload the payment screenshot.</span>
               </li>
               <li>
                 <span className={styles.stepNum}>3</span>

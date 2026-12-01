@@ -33,7 +33,7 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
         <div className="page-card">
           <div className="page-card-header">
             <h1>We&apos;ve Received Your Application</h1>
-            <p>Our team is reviewing your ₹200 payment</p>
+            <p>Our team is reviewing your ₹250 payment</p>
           </div>
 
           <div className="page-card-body">
@@ -64,7 +64,7 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Membership Fee / Duration</span>
-                <span className={styles.infoValue}>₹200 / 1 Year</span>
+                <span className={styles.infoValue}>₹250 / 1 Year</span>
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Payment Status</span>

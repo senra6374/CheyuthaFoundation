@@ -9,7 +9,7 @@ ALTER TABLE public.members
   ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'under_review',
   ADD COLUMN IF NOT EXISTS membership_status TEXT NOT NULL DEFAULT 'pending_approval',
   ADD COLUMN IF NOT EXISTS payment_screenshot_path TEXT,
-  ADD COLUMN IF NOT EXISTS payment_amount INTEGER NOT NULL DEFAULT 200,
+  ADD COLUMN IF NOT EXISTS payment_amount INTEGER NOT NULL DEFAULT 250,
   ADD COLUMN IF NOT EXISTS membership_duration_years INTEGER NOT NULL DEFAULT 1,
   ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
   ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,

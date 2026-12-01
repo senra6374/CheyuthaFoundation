@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
         selfie_path: selfiePath,
         payment_screenshot_path: paymentScreenshotPath,
         card_pdf_path: null,
-        payment_amount: 200,
+        payment_amount: 250,
         membership_duration_years: 1,
         payment_status: 'under_review',
         membership_status: 'pending_approval',
