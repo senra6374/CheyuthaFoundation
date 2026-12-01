@@ -18,6 +18,8 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['500', '600', '700'],
   variable: '--font-mono',
+  fallback: ['monospace'],
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
