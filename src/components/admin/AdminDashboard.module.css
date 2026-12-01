@@ -30,26 +30,26 @@
 .loginBox img {
   height: 60px;
   width: auto;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .loginBox h2 {
   font-family: var(--font-head);
   font-size: 1.35rem;
   font-weight: 700;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
   color: var(--brand-primary);
 }
 
 .loginBox p {
   color: var(--ink-muted);
   font-size: 0.875rem;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 
 .loginField {
   text-align: left;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .loginField label {
@@ -57,7 +57,7 @@
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--ink-primary);
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .loginBox input {
@@ -988,5 +988,11 @@
 
   .formGrid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .loginBox {
+    padding: 24px 20px;
   }
 }

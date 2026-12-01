@@ -1086,6 +1086,10 @@
     padding: 36px 16px 44px;
   }
 
+  .heroTitle {
+    font-size: 22px;
+  }
+
   .partnerList {
     display: none;
   }
