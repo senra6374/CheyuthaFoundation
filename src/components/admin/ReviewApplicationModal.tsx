@@ -11,7 +11,7 @@ interface ReviewApplicationModalProps {
   member: Member | null;
   getToken: () => Promise<string>;
   onClose: () => void;
-  onApprove: (member: Member) => Promise<void>;
+  onApprove: (member: Member, cachedPhotoUrl?: string | null) => Promise<void>;
   onReject: (member: Member, reason: string) => Promise<void>;
   onRetryEmail: (member: Member) => Promise<void>;
 }
@@ -92,7 +92,7 @@ export function ReviewApplicationModal({
   const handleApprove = async () => {
     setSubmitting(true);
     try {
-      await onApprove(member);
+      await onApprove(member, selfieUrl);
     } finally {
       setSubmitting(false);
     }

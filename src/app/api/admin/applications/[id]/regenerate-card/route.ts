@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import {
   createServerSupabaseClient,
   verifyAdminRequest,
@@ -37,19 +37,10 @@ export async function POST(
       );
     }
 
-    let photoBytes: Uint8Array | null = null;
-    if (member.selfie_path) {
-      const { data: photoBlob } = await supabase.storage
-        .from('selfie')
-        .download(member.selfie_path);
-      if (photoBlob) {
-        photoBytes = new Uint8Array(await photoBlob.arrayBuffer());
-      }
-    }
-
     const body = (await request.json().catch(() => ({}))) as {
       pdfBase64?: string;
       sendEmail?: boolean;
+      asyncEmail?: boolean;
     };
 
     const issueIso = member.issued_at || member.created_at;
@@ -68,6 +59,15 @@ export async function POST(
     if (body.pdfBase64 && typeof body.pdfBase64 === 'string') {
       pdfBuffer = Buffer.from(body.pdfBase64, 'base64');
     } else {
+      let photoBytes: Uint8Array | null = null;
+      if (member.selfie_path) {
+        const { data: photoBlob } = await supabase.storage
+          .from('selfie')
+          .download(member.selfie_path);
+        if (photoBlob) {
+          photoBytes = new Uint8Array(await photoBlob.arrayBuffer());
+        }
+      }
       pdfBuffer = await generateMembershipCardPdf({
         memberId: member.member_id,
         fullName: member.full_name,
@@ -93,43 +93,77 @@ export async function POST(
       throw new Error(`Card PDF upload failed: ${uploadErr.message}`);
     }
 
-    await supabase
-      .from('members')
-      .update({
-        card_pdf_path: cardPdfPath,
-        issued_at: issueIso,
-        expires_at: expiryIso,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id);
-
-    const { data: signed } = await supabase.storage
-      .from('cards')
-      .createSignedUrl(cardPdfPath, 300);
+    const [, { data: signed }] = await Promise.all([
+      supabase
+        .from('members')
+        .update({
+          card_pdf_path: cardPdfPath,
+          issued_at: issueIso,
+          expires_at: expiryIso,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id),
+      supabase.storage.from('cards').createSignedUrl(cardPdfPath, 300),
+    ]);
 
     let emailSent = false;
     let emailError: string | null = null;
-    if (body.sendEmail && member.email) {
-      emailError = await sendPaymentApprovedCardEmail({
-        email: member.email,
-        fullName: member.full_name,
-        memberId: member.member_id,
-        applicationId: member.application_id,
-        issueDate: issueDateStr,
-        expiryDate: expiryDateStr,
-        pdfBuffer: Buffer.from(pdfBuffer),
-        cardDownloadUrl: signed?.signedUrl || undefined,
-      });
-      emailSent = !emailError;
+    let emailQueued = false;
 
-      await supabase
-        .from('members')
-        .update({
-          email_sent: emailSent,
-          email_sent_at: emailSent ? new Date().toISOString() : null,
-          email_error: emailError,
-        })
-        .eq('id', id);
+    if (body.sendEmail && member.email) {
+      const mailConfigured = Boolean(
+        (process.env.GMAIL_USER || '').trim() &&
+          (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
+      );
+
+      if (body.asyncEmail && mailConfigured) {
+        emailQueued = true;
+        emailSent = true;
+        const emailPdfBuffer = Buffer.from(pdfBuffer);
+        const signedDownloadUrl = signed?.signedUrl || undefined;
+        after(async () => {
+          const errMsg = await sendPaymentApprovedCardEmail({
+            email: member.email,
+            fullName: member.full_name,
+            memberId: member.member_id,
+            applicationId: member.application_id,
+            issueDate: issueDateStr,
+            expiryDate: expiryDateStr,
+            pdfBuffer: emailPdfBuffer,
+            cardDownloadUrl: signedDownloadUrl,
+          });
+          const sent = !errMsg;
+          await supabase
+            .from('members')
+            .update({
+              email_sent: sent,
+              email_sent_at: sent ? new Date().toISOString() : null,
+              email_error: errMsg,
+            })
+            .eq('id', id);
+        });
+      } else {
+        emailError = await sendPaymentApprovedCardEmail({
+          email: member.email,
+          fullName: member.full_name,
+          memberId: member.member_id,
+          applicationId: member.application_id,
+          issueDate: issueDateStr,
+          expiryDate: expiryDateStr,
+          pdfBuffer: Buffer.from(pdfBuffer),
+          cardDownloadUrl: signed?.signedUrl || undefined,
+        });
+        emailSent = !emailError;
+
+        await supabase
+          .from('members')
+          .update({
+            email_sent: emailSent,
+            email_sent_at: emailSent ? new Date().toISOString() : null,
+            email_error: emailError,
+          })
+          .eq('id', id);
+      }
     }
 
     return NextResponse.json({
@@ -137,6 +171,7 @@ export async function POST(
       cardPdfPath,
       signedUrl: signed?.signedUrl || null,
       emailSent,
+      emailQueued,
       emailError,
     });
   } catch (err) {

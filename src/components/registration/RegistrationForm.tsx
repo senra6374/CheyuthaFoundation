@@ -220,33 +220,42 @@ export function RegistrationForm() {
     try {
       const applicationId = generateApplicationId();
 
-      setProgressMsg('Preparing your photos…');
-      let aadharBlob: Blob | null = null;
-      if (data.aadharPhoto instanceof File) {
-        aadharBlob = await compressAadhar(data.aadharPhoto);
-      }
-      const selfieBlob = await compressSelfie(data.selfiePhoto as File);
+      setProgressMsg('Preparing & uploading your documents…');
 
       const paymentFile = data.paymentScreenshot as File;
-      let paymentBlob: Blob = paymentFile;
-      let paymentContentType = paymentFile.type || 'application/octet-stream';
-      let paymentExt = 'pdf';
 
-      if (paymentFile.type !== 'application/pdf') {
-        paymentBlob = await compressImage(paymentFile, 1400, 1400, 0.8, 'image/jpeg');
-        paymentContentType = 'image/jpeg';
-        paymentExt = 'jpg';
-      }
+      const selfieTask = (async () => {
+        const blob = await compressSelfie(data.selfiePhoto as File);
+        return uploadSelfie(applicationId, blob);
+      })();
 
-      setProgressMsg('Uploading your documents…');
-      const selfiePath = await uploadSelfie(applicationId, selfieBlob);
-      const aadharPath = aadharBlob ? await uploadAadhar(applicationId, aadharBlob) : null;
-      const paymentScreenshotPath = await uploadPaymentScreenshot(
-        applicationId,
-        paymentBlob,
-        paymentContentType,
-        paymentExt
-      );
+      const aadharTask =
+        data.aadharPhoto instanceof File
+          ? (async () => {
+              const blob = await compressAadhar(data.aadharPhoto as File);
+              return uploadAadhar(applicationId, blob);
+            })()
+          : Promise.resolve<string | null>(null);
+
+      const paymentTask = (async () => {
+        let paymentBlob: Blob = paymentFile;
+        let paymentContentType = paymentFile.type || 'application/octet-stream';
+        let paymentExt = 'pdf';
+
+        if (paymentFile.type !== 'application/pdf') {
+          paymentBlob = await compressImage(paymentFile, 1400, 1400, 0.8, 'image/jpeg');
+          paymentContentType = 'image/jpeg';
+          paymentExt = 'jpg';
+        }
+
+        return uploadPaymentScreenshot(applicationId, paymentBlob, paymentContentType, paymentExt);
+      })();
+
+      const [selfiePath, aadharPath, paymentScreenshotPath] = await Promise.all([
+        selfieTask,
+        aadharTask,
+        paymentTask,
+      ]);
 
       setProgressMsg('Saving your application…');
       const res = await fetch('/api/applications/submit', {

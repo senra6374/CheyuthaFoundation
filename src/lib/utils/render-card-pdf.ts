@@ -34,7 +34,7 @@ export async function renderHealthCardPdfBase64(
     // Allow React commit, ResizeObserver, and QRCodeCanvas to paint
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => {
-        setTimeout(resolve, 250);
+        requestAnimationFrame(() => resolve());
       });
     });
 

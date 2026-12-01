@@ -236,17 +236,22 @@
 
 @media (max-width: 900px) {
   .splitLayout {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1.15fr;
     gap: 20px;
   }
-}
 
-@media (max-width: 520px) {
   .verifyFormArea {
     flex-direction: column;
   }
 
   .verifyBtn {
     width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .splitLayout {
+    grid-template-columns: 1fr;
+    gap: 20px;
   }
 }

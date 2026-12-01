@@ -60,22 +60,17 @@ export async function POST(
       });
     }
 
-    const memberId: string = member.member_id || (await generateNextMemberId());
-
-    // Fetch member passport photo if available
-    let photoBytes: Uint8Array | null = null;
-    if (member.selfie_path) {
-      const { data: photoBlob } = await supabase.storage
-        .from('selfie')
-        .download(member.selfie_path);
-      if (photoBlob) {
-        photoBytes = new Uint8Array(await photoBlob.arrayBuffer());
-      }
-    }
-
     const body = (await request.json().catch(() => ({}))) as {
       deferPdf?: boolean;
+      skipPhotoUrl?: boolean;
     };
+
+    const [memberId, signedSelfieRes] = await Promise.all([
+      member.member_id ? Promise.resolve(member.member_id as string) : generateNextMemberId(),
+      body.deferPdf && !body.skipPhotoUrl && member.selfie_path
+        ? supabase.storage.from('selfie').createSignedUrl(member.selfie_path, 300)
+        : Promise.resolve({ data: null }),
+    ]);
 
     const now = new Date();
     const expiry = new Date(now);
@@ -93,6 +88,7 @@ export async function POST(
           approved_at: now.toISOString(),
           issued_at: now.toISOString(),
           expires_at: expiry.toISOString(),
+          verified_by: admin.user.email || admin.user.id,
           rejection_reason: null,
           rejected_at: null,
           updated_at: now.toISOString(),
@@ -108,7 +104,19 @@ export async function POST(
         memberId,
         issuedAt: now.toISOString(),
         expiresAt: expiry.toISOString(),
+        photoUrl: signedSelfieRes.data?.signedUrl || null,
       });
+    }
+
+    // Fetch member passport photo only for synchronous server-side PDF fallback
+    let photoBytes: Uint8Array | null = null;
+    if (member.selfie_path) {
+      const { data: photoBlob } = await supabase.storage
+        .from('selfie')
+        .download(member.selfie_path);
+      if (photoBlob) {
+        photoBytes = new Uint8Array(await photoBlob.arrayBuffer());
+      }
     }
 
     const issueDateStr = formatLongDate(now.toISOString());

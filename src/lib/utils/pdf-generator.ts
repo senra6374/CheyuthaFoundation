@@ -11,42 +11,42 @@ export async function generateCardPDF(cardWrapper: HTMLElement): Promise<Blob> {
     throw new Error('Card elements not found');
   }
 
-  const canvases: HTMLCanvasElement[] = [];
+  const canvases = await Promise.all(
+    Array.from(cardEls).map(async (cardEl) => {
+      const imgs = cardEl.querySelectorAll('img');
+      await Promise.all(
+        Array.from(imgs).map((img) => {
+          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+          return new Promise<void>((res) => {
+            const onLoad = () => {
+              img.removeEventListener('load', onLoad);
+              img.removeEventListener('error', onLoad);
+              res();
+            };
+            img.addEventListener('load', onLoad);
+            img.addEventListener('error', onLoad);
+          });
+        })
+      );
 
-  for (const cardEl of Array.from(cardEls)) {
-    const imgs = cardEl.querySelectorAll('img');
-    await Promise.all(
-      Array.from(imgs).map((img) => {
-        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-        return new Promise<void>((res) => {
-          const onLoad = () => {
-            img.removeEventListener('load', onLoad);
-            img.removeEventListener('error', onLoad);
-            res();
-          };
-          img.addEventListener('load', onLoad);
-          img.addEventListener('error', onLoad);
-        });
-      })
-    );
-
-    const canvas = await html2canvas(cardEl, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: '#ffffff',
-      logging: false,
-      width: 900,
-      height: 540,
-    });
-    canvases.push(canvas);
-  }
+      return html2canvas(cardEl, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#ffffff',
+        logging: false,
+        width: 900,
+        height: 540,
+      });
+    })
+  );
 
   // A4 Landscape: 297mm × 210mm
   const pdf = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
     format: 'a4',
+    compress: true,
   });
 
   const pageW = 297;
@@ -57,12 +57,12 @@ export async function generateCardPDF(cardWrapper: HTMLElement): Promise<Blob> {
   const startY = (pageH - cardH) / 2;
 
   // Page 1: Front card
-  const frontImg = canvases[0].toDataURL('image/jpeg', 0.92);
+  const frontImg = canvases[0].toDataURL('image/jpeg', 0.86);
   pdf.addImage(frontImg, 'JPEG', margin, startY, cardW, cardH);
 
   // Page 2: Back card
   pdf.addPage();
-  const backImg = canvases[1].toDataURL('image/jpeg', 0.92);
+  const backImg = canvases[1].toDataURL('image/jpeg', 0.86);
   pdf.addImage(backImg, 'JPEG', margin, startY, cardW, cardH);
 
   return pdf.output('blob');
