@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { QRCodeCanvas } from 'qrcode.react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Calendar,
   History,
@@ -316,7 +316,7 @@ export function HealthCard({
               <div className={styles.qrCard}>
                 <div className={styles.qrCardHeader}>Verify Your Membership</div>
                 <div className={styles.qrCodeFrame}>
-                  <QRCodeCanvas
+                  <QRCodeSVG
                     value={verifyUrl}
                     size={168}
                     fgColor="#07454F"

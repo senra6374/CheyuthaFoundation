@@ -31,11 +31,19 @@ export async function renderHealthCardPdfBlob(
       await document.fonts.ready;
     }
 
-    // Allow React commit, ResizeObserver, and QRCodeCanvas to paint
+    // Wait until React 19 commits both card sides and the QR SVG into the DOM
     await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => resolve());
-      });
+      const checkReady = (attempts = 0) => {
+        const frontReady = Boolean(container.querySelector('[data-card-side="front"]'));
+        const backEl = container.querySelector('[data-card-side="back"]');
+        const qrPathReady = Boolean(backEl?.querySelector('svg path'));
+        if ((frontReady && backEl && qrPathReady) || attempts >= 20) {
+          requestAnimationFrame(() => resolve());
+          return;
+        }
+        requestAnimationFrame(() => checkReady(attempts + 1));
+      };
+      requestAnimationFrame(() => checkReady(0));
     });
 
     return await generateCardPDF(container);

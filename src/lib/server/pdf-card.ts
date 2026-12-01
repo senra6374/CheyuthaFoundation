@@ -520,11 +520,11 @@ export async function generateMembershipCardPdf(
     });
   });
 
-  // Right: QR Verification Card
+  // Right: QR Verification Card (aligned top & bottom with the 6 benefit pills)
   const qrCardX = cardX + 468;
-  const qrCardY = cardY + 96;
+  const qrCardY = cardY + 95.4;
   const qrCardW = 218;
-  const qrCardH = 258;
+  const qrCardH = 263;
 
   backPage.drawRectangle({
     x: qrCardX,
