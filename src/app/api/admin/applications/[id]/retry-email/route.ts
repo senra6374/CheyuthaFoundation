@@ -37,16 +37,14 @@ export async function POST(
     const statusUrl = `${request.nextUrl.origin}/status?id=${encodeURIComponent(applicationId)}`;
 
     if (member.membership_status === 'approved' && member.card_pdf_path) {
-      const { data: pdfBlob, error: dlErr } = await supabase.storage
-        .from('cards')
-        .download(member.card_pdf_path);
+      const [{ data: pdfBlob, error: dlErr }, { data: signedData }] = await Promise.all([
+        supabase.storage.from('cards').download(member.card_pdf_path),
+        supabase.storage.from('cards').createSignedUrl(member.card_pdf_path, 31536000),
+      ]);
       if (dlErr || !pdfBlob) {
         throw new Error('Could not download existing card PDF from storage');
       }
       const pdfBuffer = Buffer.from(await pdfBlob.arrayBuffer());
-      const { data: signedData } = await supabase.storage
-        .from('cards')
-        .createSignedUrl(member.card_pdf_path, 31536000);
 
       await sendPaymentApprovedCardEmail({
         fullName: member.full_name,

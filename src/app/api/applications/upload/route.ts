@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
+import { checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG } from '@/lib/config';
 
 const ALLOWED_BUCKETS = new Set<string>([
@@ -11,6 +12,13 @@ const ALLOWED_BUCKETS = new Set<string>([
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await checkRateLimit(request, {
+    keyPrefix: 'applications-upload',
+    limit: 15,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (rateLimited) return rateLimited;
+
   try {
     const formData = await request.formData();
     const bucket = String(formData.get('bucket') || '').trim();

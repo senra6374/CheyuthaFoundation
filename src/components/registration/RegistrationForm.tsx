@@ -1,10 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { QRCodeCanvas } from 'qrcode.react';
 import {
   Upload,
   X,
@@ -32,6 +32,11 @@ import {
   uploadPaymentScreenshot,
   uploadSelfie,
 } from '@/lib/utils/upload-files';
+
+const QRCodeCanvas = dynamic(
+  () => import('qrcode.react').then((m) => m.QRCodeCanvas),
+  { ssr: false }
+);
 import styles from './RegistrationForm.module.css';
 
 const GENDER_OPTIONS: SelectOption[] = [
@@ -132,6 +137,24 @@ export function RegistrationForm() {
       }
       setPreview(URL.createObjectURL(file));
     };
+
+  useEffect(() => {
+    return () => {
+      if (aadharPreview?.startsWith('blob:')) URL.revokeObjectURL(aadharPreview);
+    };
+  }, [aadharPreview]);
+
+  useEffect(() => {
+    return () => {
+      if (selfiePreview?.startsWith('blob:')) URL.revokeObjectURL(selfiePreview);
+    };
+  }, [selfiePreview]);
+
+  useEffect(() => {
+    return () => {
+      if (paymentPreview?.startsWith('blob:')) URL.revokeObjectURL(paymentPreview);
+    };
+  }, [paymentPreview]);
 
   const handlePaymentFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
@@ -341,7 +364,12 @@ export function RegistrationForm() {
   )}`;
 
   return (
-    <main id="register" ref={cardTopRef} className={styles.formContainer}>
+    <section
+      id="register"
+      ref={cardTopRef}
+      className={styles.formContainer}
+      aria-label="Membership registration form"
+    >
       <div className={styles.formCard}>
         {/* Timeline Progress Indicator */}
         <div className={styles.stepperBar} aria-label="Registration progress">
@@ -1072,6 +1100,6 @@ export function RegistrationForm() {
           </div>
         )}
       </div>
-    </main>
+    </section>
   );
 }

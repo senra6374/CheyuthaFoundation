@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
+import { checkRateLimit } from '@/lib/server/rate-limit';
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await checkRateLimit(request, {
+    keyPrefix: 'public-verify',
+    limit: 30,
+    windowMs: 60 * 1000,
+  });
+  if (rateLimited) return rateLimited;
+
   const rawId = (request.nextUrl.searchParams.get('id') || '').trim().toUpperCase();
 
   if (!rawId) {
@@ -10,7 +18,7 @@ export async function GET(request: NextRequest) {
 
   if (!/^CF\d{6,}$/.test(rawId)) {
     return NextResponse.json(
-      { ok: false, error: 'Invalid format. Member IDs look like CF260001.' },
+      { ok: false, error: 'Invalid format. Member IDs look like CF260000.' },
       { status: 400 }
     );
   }

@@ -44,7 +44,8 @@ export default function HomePage() {
     <>
       <Header navHref="/verify" navLabel="Verify Card" />
 
-      <section className={styles.hero}>
+      <main>
+        <section className={styles.hero}>
         <div className={styles.heroInner}>
           <div>
             <div className={styles.heroBadge}>Membership Health Card</div>
@@ -149,6 +150,7 @@ export default function HomePage() {
       </section>
 
       <RegistrationForm />
+      </main>
 
       <Footer showTagline />
     </>

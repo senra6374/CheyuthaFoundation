@@ -115,7 +115,12 @@ export function HealthCard({
             <div className={styles.frontHeader}>
               <div className={styles.logoCircleWrap}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/img/cheyutha_logo.png" alt="Cheyutha Foundation Logo" />
+                <img
+                  src="/img/cheyutha_logo_sm.png"
+                  alt="Cheyutha Foundation Logo"
+                  width={68}
+                  height={72}
+                />
               </div>
               <div className={styles.headerDivider} />
               <div className={styles.headerText}>

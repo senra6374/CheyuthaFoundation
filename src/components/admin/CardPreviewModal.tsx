@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { Download, RefreshCw, IdCard } from 'lucide-react';
 import { CONFIG } from '@/lib/config';
 import { formatLongDate } from '@/lib/utils/format';
-import { renderHealthCardPdfBlob } from '@/lib/utils/render-card-pdf';
 import { HealthCard } from '@/components/card/HealthCard';
 import type { Member } from '@/types/member';
 import styles from './AdminDashboard.module.css';
@@ -95,6 +94,7 @@ export function CardPreviewModal({
     setRegenerating(true);
     setStatusMsg(null);
     try {
+      const { renderHealthCardPdfBlob } = await import('@/lib/utils/render-card-pdf');
       const pdfBlob = await renderHealthCardPdfBlob({
         fullName: member.full_name,
         memberId: displayMemberId,

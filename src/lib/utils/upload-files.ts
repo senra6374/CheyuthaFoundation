@@ -1,5 +1,4 @@
 import { CONFIG } from '../config';
-import { getSupabaseClient } from '../supabase/client';
 
 export async function uploadToStorage(
   bucket: string,
@@ -38,10 +37,6 @@ export function uploadSelfie(memberId: string, blob: Blob): Promise<string> {
   return uploadToStorage(CONFIG.BUCKET_SELFIE, `${memberId}/selfie.jpg`, blob, 'image/jpeg');
 }
 
-export function uploadCardPDF(memberId: string, pdfBlob: Blob): Promise<string> {
-  return uploadToStorage(CONFIG.BUCKET_CARDS, `${memberId}/card.pdf`, pdfBlob, 'application/pdf');
-}
-
 export function uploadPaymentScreenshot(
   applicationId: string,
   fileOrBlob: Blob,
@@ -54,21 +49,4 @@ export function uploadPaymentScreenshot(
     fileOrBlob,
     contentType
   );
-}
-
-export async function getSignedUrl(
-  bucket: string,
-  filePath: string,
-  expiresInSeconds = 31536000
-): Promise<string> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.storage
-    .from(bucket)
-    .createSignedUrl(filePath, expiresInSeconds);
-
-  if (error) {
-    throw new Error(`Failed to get signed URL: ${error.message}`);
-  }
-
-  return data.signedUrl;
 }

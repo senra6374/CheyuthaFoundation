@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
 import { sendApplicationReceivedEmail } from '@/lib/server/mailer';
+import { checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG } from '@/lib/config';
 
 const MOBILE_REGEX = /^[6-9]\d{9}$/;
@@ -8,6 +9,13 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await checkRateLimit(request, {
+    keyPrefix: 'applications-submit',
+    limit: 5,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (rateLimited) return rateLimited;
+
   try {
     const contentTypeHeader = request.headers.get('content-type') || '';
     const isMultipart = contentTypeHeader.includes('multipart/form-data');

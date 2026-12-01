@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Users, Clock, CheckCircle, XCircle } from 'lucide-react';
 import type { Member } from '@/types/member';
 import styles from './AdminDashboard.module.css';
@@ -6,15 +7,18 @@ interface StatsGridProps {
   members: Member[];
 }
 
-export function StatsGrid({ members }: StatsGridProps) {
+export const StatsGrid = memo(function StatsGrid({ members }: StatsGridProps) {
   const total = members.length;
-  const underReview = members.filter(
-    (m) => (m.payment_status || 'under_review') === 'under_review'
-  ).length;
-  const approved = members.filter(
-    (m) => m.membership_status === 'approved' || m.status === 'active'
-  ).length;
-  const rejected = members.filter((m) => m.payment_status === 'rejected').length;
+  let underReview = 0;
+  let approved = 0;
+  let rejected = 0;
+
+  for (const m of members) {
+    const payStatus = m.payment_status || 'under_review';
+    if (payStatus === 'under_review') underReview++;
+    else if (payStatus === 'rejected') rejected++;
+    if (m.membership_status === 'approved' || m.status === 'active') approved++;
+  }
 
   return (
     <div className={styles.statsGrid}>
@@ -59,4 +63,4 @@ export function StatsGrid({ members }: StatsGridProps) {
       </div>
     </div>
   );
-}
+});

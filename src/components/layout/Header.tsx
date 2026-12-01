@@ -16,8 +16,12 @@ export function Header({ navHref = '/verify', navLabel = 'Verify Card' }: Header
         <Link href="/" className={styles.brandLink}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/img/cheyutha_logo.png"
+            src="/img/cheyutha_logo_sm.webp"
             alt="Cheyutha Foundation Logo"
+            width={46}
+            height={49}
+            fetchPriority="high"
+            decoding="async"
             className={styles.logoImg}
           />
           <div className={styles.brandText}>

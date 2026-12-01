@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { escapeHtml } from '@/lib/utils/escapeHtml';
+import { checkRateLimit } from '@/lib/server/rate-limit';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
 
@@ -118,6 +119,13 @@ export async function POST(request: NextRequest) {
       { status: 403, headers: corsHeaders }
     );
   }
+
+  const rateLimited = await checkRateLimit(
+    request,
+    { keyPrefix: 'send-card-email', limit: 5, windowMs: 10 * 60 * 1000 },
+    corsHeaders
+  );
+  if (rateLimited) return rateLimited;
 
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;

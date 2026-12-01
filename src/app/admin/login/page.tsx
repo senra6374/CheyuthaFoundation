@@ -53,7 +53,13 @@ export default function AdminLoginPage() {
     <div className={styles.loginScreen}>
       <form className={styles.loginBox} onSubmit={handleLogin}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/img/cheyutha_logo.png" alt="Cheyutha Foundation Logo" />
+        <img
+          src="/img/cheyutha_logo_sm.webp"
+          alt="Cheyutha Foundation Logo"
+          width={60}
+          height={64}
+          decoding="async"
+        />
         <h2>Cheyutha Foundation</h2>
         <p>Admin Portal — Sign in to review applications and payments</p>
 

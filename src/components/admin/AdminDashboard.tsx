@@ -1,23 +1,39 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, RefreshCw } from 'lucide-react';
 import { CONFIG } from '@/lib/config';
 import { formatLongDate } from '@/lib/utils/format';
-import { renderHealthCardPdfBlob } from '@/lib/utils/render-card-pdf';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import type { Member, MemberUpdate } from '@/types/member';
 import { StatsGrid } from './StatsGrid';
 import { MembersTable } from './MembersTable';
-import { EditMemberModal } from './EditMemberModal';
-import { DeleteConfirmModal } from './DeleteConfirmModal';
-import { ImagePreviewModal } from './ImagePreviewModal';
-import { ReviewApplicationModal } from './ReviewApplicationModal';
-import { CardPreviewModal } from './CardPreviewModal';
 import { CustomSelect, type SelectOption } from '@/components/ui/CustomSelect';
 import styles from './AdminDashboard.module.css';
+
+const ReviewApplicationModal = dynamic(
+  () => import('./ReviewApplicationModal').then((m) => m.ReviewApplicationModal),
+  { ssr: false }
+);
+const CardPreviewModal = dynamic(
+  () => import('./CardPreviewModal').then((m) => m.CardPreviewModal),
+  { ssr: false }
+);
+const EditMemberModal = dynamic(
+  () => import('./EditMemberModal').then((m) => m.EditMemberModal),
+  { ssr: false }
+);
+const DeleteConfirmModal = dynamic(
+  () => import('./DeleteConfirmModal').then((m) => m.DeleteConfirmModal),
+  { ssr: false }
+);
+const ImagePreviewModal = dynamic(
+  () => import('./ImagePreviewModal').then((m) => m.ImagePreviewModal),
+  { ssr: false }
+);
 
 const PER_PAGE = 20;
 
@@ -162,7 +178,16 @@ export function AdminDashboard() {
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const now = new Date();
+    const nowMs = now.getTime();
     const todayStr = now.toISOString().slice(0, 10);
+    const localTodayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(now.getDate()).padStart(2, '0')}`;
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
 
     return members.filter((m) => {
       const matchesSearch =
@@ -177,29 +202,25 @@ export function AdminDashboard() {
       if (!dateFilter) return true;
       if (!m.created_at) return false;
 
+      if (dateFilter === '7d') {
+        return nowMs - Date.parse(m.created_at) <= sevenDaysMs;
+      }
+      if (dateFilter === '30d') {
+        return nowMs - Date.parse(m.created_at) <= thirtyDaysMs;
+      }
+
       const created = new Date(m.created_at);
+      if (dateFilter === 'month') {
+        return created.getFullYear() === curYear && created.getMonth() === curMonth;
+      }
+
       const createdLocalStr = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(
         2,
         '0'
       )}-${String(created.getDate()).padStart(2, '0')}`;
 
       if (dateFilter === 'today') {
-        const localTodayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-          2,
-          '0'
-        )}-${String(now.getDate()).padStart(2, '0')}`;
         return createdLocalStr === localTodayStr || m.created_at.slice(0, 10) === todayStr;
-      }
-      if (dateFilter === '7d') {
-        return now.getTime() - created.getTime() <= 7 * 24 * 60 * 60 * 1000;
-      }
-      if (dateFilter === '30d') {
-        return now.getTime() - created.getTime() <= 30 * 24 * 60 * 60 * 1000;
-      }
-      if (dateFilter === 'month') {
-        return (
-          created.getFullYear() === now.getFullYear() && created.getMonth() === now.getMonth()
-        );
       }
       if (dateFilter === 'custom' && customDate) {
         return createdLocalStr === customDate;
@@ -312,6 +333,7 @@ export function AdminDashboard() {
         pendingCardJobsRef.current += 1;
         void (async () => {
           try {
+            const { renderHealthCardPdfBlob } = await import('@/lib/utils/render-card-pdf');
             const pdfBlob = await renderHealthCardPdfBlob({
               fullName: member.full_name,
               memberId: assignedMemberId,
@@ -517,7 +539,13 @@ export function AdminDashboard() {
       <header className={styles.header}>
         <div className={styles.logo}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/img/cheyutha_logo.png" alt="Logo" />
+          <img
+            src="/img/cheyutha_logo_sm.webp"
+            alt="Logo"
+            width={40}
+            height={42}
+            decoding="async"
+          />
           <div>
             <span>Cheyutha Foundation</span>
             <small>Membership &amp; Payment Verification Registry</small>
@@ -629,35 +657,45 @@ export function AdminDashboard() {
         />
       </main>
 
-      <ReviewApplicationModal
-        member={reviewingMember}
-        getToken={getFreshToken}
-        onClose={() => setReviewingMember(null)}
-        onApprove={handleApproveApplication}
-        onReject={handleRejectApplication}
-        onRetryEmail={handleRetryEmail}
-      />
+      {reviewingMember && (
+        <ReviewApplicationModal
+          member={reviewingMember}
+          getToken={getFreshToken}
+          onClose={() => setReviewingMember(null)}
+          onApprove={handleApproveApplication}
+          onReject={handleRejectApplication}
+          onRetryEmail={handleRetryEmail}
+        />
+      )}
 
-      <CardPreviewModal
-        member={previewingCardMember}
-        getToken={getFreshToken}
-        onClose={() => setPreviewingCardMember(null)}
-        onCardRegenerated={loadMembers}
-      />
+      {previewingCardMember && (
+        <CardPreviewModal
+          member={previewingCardMember}
+          getToken={getFreshToken}
+          onClose={() => setPreviewingCardMember(null)}
+          onCardRegenerated={loadMembers}
+        />
+      )}
 
-      <EditMemberModal
-        member={editingMember}
-        onClose={() => setEditingMember(null)}
-        onSave={handleSaveEdit}
-      />
+      {editingMember && (
+        <EditMemberModal
+          member={editingMember}
+          onClose={() => setEditingMember(null)}
+          onSave={handleSaveEdit}
+        />
+      )}
 
-      <DeleteConfirmModal
-        member={deletingMember}
-        onClose={() => setDeletingMember(null)}
-        onConfirm={handleConfirmDelete}
-      />
+      {deletingMember && (
+        <DeleteConfirmModal
+          member={deletingMember}
+          onClose={() => setDeletingMember(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
 
-      <ImagePreviewModal preview={imagePreview} onClose={() => setImagePreview(null)} />
+      {imagePreview && (
+        <ImagePreviewModal preview={imagePreview} onClose={() => setImagePreview(null)} />
+      )}
 
       {toast && (
         <div

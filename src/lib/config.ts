@@ -8,7 +8,7 @@ export const CONFIG = {
   FN_CREATE_MEMBER: 'create-member-id',
   FN_SEND_EMAIL: 'send-card-email',
   EMAIL_API_URL: '/api/send-card-email',
-  UPI_ID: process.env.NEXT_PUBLIC_UPI_ID || 'cheyuthafoundation@sbi',
+  UPI_ID: process.env.NEXT_PUBLIC_UPI_ID || 'cheyuthaorgan@ybl',
   UPI_PAYEE_NAME: process.env.NEXT_PUBLIC_UPI_PAYEE_NAME || 'Cheyutha Foundation',
   UPI_QR_IMAGE_URL: process.env.NEXT_PUBLIC_UPI_QR_IMAGE_URL || '',
   MEMBERSHIP_FEE_INR: 250,

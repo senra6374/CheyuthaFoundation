@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
+import { checkRateLimit } from '@/lib/server/rate-limit';
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await checkRateLimit(request, {
+    keyPrefix: 'applications-resubmit',
+    limit: 5,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (rateLimited) return rateLimited;
+
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const applicationId = String(body.applicationId || '').trim();
@@ -15,27 +23,7 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServerSupabaseClient();
-    const { data: existing, error: fetchErr } = await supabase
-      .from('members')
-      .select('id, payment_status')
-      .eq('application_id', applicationId)
-      .maybeSingle();
-
-    if (fetchErr || !existing) {
-      return NextResponse.json(
-        { ok: false, error: 'Application not found.' },
-        { status: 404 }
-      );
-    }
-
-    if (existing.payment_status !== 'rejected') {
-      return NextResponse.json(
-        { ok: false, error: 'Payment resubmission is only allowed for rejected payments.' },
-        { status: 400 }
-      );
-    }
-
-    const { error: updateErr } = await supabase
+    const { data: updatedRows, error: updateErr } = await supabase
       .from('members')
       .update({
         payment_screenshot_path: paymentScreenshotPath,
@@ -45,12 +33,34 @@ export async function POST(request: NextRequest) {
         rejected_at: null,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', existing.id);
+      .eq('application_id', applicationId)
+      .eq('payment_status', 'rejected')
+      .select('id');
 
     if (updateErr) {
       return NextResponse.json(
         { ok: false, error: `Failed to update payment screenshot: ${updateErr.message}` },
         { status: 500 }
+      );
+    }
+
+    if (!updatedRows || updatedRows.length === 0) {
+      const { data: existing } = await supabase
+        .from('members')
+        .select('id')
+        .eq('application_id', applicationId)
+        .maybeSingle();
+
+      if (!existing) {
+        return NextResponse.json(
+          { ok: false, error: 'Application not found.' },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json(
+        { ok: false, error: 'Payment resubmission is only allowed for rejected payments.' },
+        { status: 400 }
       );
     }
 

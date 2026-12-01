@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import {
   createServerSupabaseClient,
   verifyAdminRequest,
@@ -59,31 +59,52 @@ export async function POST(
     const applicationId = member.application_id || member.member_id || id;
     const resubmitUrl = `${request.nextUrl.origin}/status?id=${encodeURIComponent(applicationId)}`;
 
-    let emailSent = false;
-    let emailError: string | null = null;
-    try {
-      await sendPaymentRejectedEmail({
-        fullName: member.full_name,
-        email: member.email,
-        applicationId,
-        rejectionReason,
-        resubmitUrl,
+    const mailConfigured = Boolean(
+      (process.env.GMAIL_USER || '').trim() &&
+        (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
+    );
+
+    if (mailConfigured && member.email) {
+      after(async () => {
+        let emailSent = false;
+        let emailError: string | null = null;
+        try {
+          await sendPaymentRejectedEmail({
+            fullName: member.full_name,
+            email: member.email,
+            applicationId,
+            rejectionReason,
+            resubmitUrl,
+          });
+          emailSent = true;
+        } catch (mailErr) {
+          emailError = mailErr instanceof Error ? mailErr.message : String(mailErr);
+          console.error('Rejection email failed:', emailError);
+        }
+
+        await supabase
+          .from('members')
+          .update({
+            email_status: emailSent ? 'sent' : 'failed',
+            email_error: emailError,
+          })
+          .eq('id', id);
       });
-      emailSent = true;
-    } catch (mailErr) {
-      emailError = mailErr instanceof Error ? mailErr.message : String(mailErr);
-      console.error('Rejection email failed:', emailError);
+    } else {
+      await supabase
+        .from('members')
+        .update({
+          email_status: 'failed',
+          email_error: 'Mail configuration or member email missing',
+        })
+        .eq('id', id);
     }
 
-    await supabase
-      .from('members')
-      .update({
-        email_status: emailSent ? 'sent' : 'failed',
-        email_error: emailError,
-      })
-      .eq('id', id);
-
-    return NextResponse.json({ ok: true, emailSent, emailError });
+    return NextResponse.json({
+      ok: true,
+      emailSent: mailConfigured && Boolean(member.email),
+      emailQueued: mailConfigured && Boolean(member.email),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

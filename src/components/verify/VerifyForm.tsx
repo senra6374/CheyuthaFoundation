@@ -22,7 +22,7 @@ type VerifyState =
   | { kind: 'not_found'; id: string }
   | { kind: 'found'; member: VerifiedMember };
 
-const EXAMPLE_IDS = ['CF260001', 'CF260002', 'CF260003'];
+const EXAMPLE_IDS = ['CF260000', 'CF269998', 'CF269999'];
 
 export function VerifyForm() {
   const searchParams = useSearchParams();
@@ -47,7 +47,7 @@ export function VerifyForm() {
       if (!/^CF\d{6,}$/.test(rawId)) {
         setResult({
           kind: 'error',
-          message: 'Invalid format. Member IDs look like CF260001.',
+          message: 'Invalid format. Member IDs look like CF260000.',
         });
         return;
       }
@@ -119,7 +119,7 @@ export function VerifyForm() {
               id="memberIdInput"
               aria-label="Member ID"
               className={styles.verifyInput}
-              placeholder="e.g. CF260001"
+              placeholder="e.g. CF260000"
               maxLength={14}
               value={memberIdInput}
               onChange={(e) => setMemberIdInput(e.target.value)}
@@ -139,7 +139,7 @@ export function VerifyForm() {
         </div>
 
         <div className={styles.hintText}>
-          Member IDs start with CF followed by the year and your member number (e.g., CF260001).
+          Member IDs start with CF followed by the year and your member number (e.g., CF260000).
         </div>
       </div>
 

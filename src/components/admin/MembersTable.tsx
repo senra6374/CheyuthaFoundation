@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Mail, Pencil, Trash2, Inbox, Eye, IdCard } from 'lucide-react';
 import type { Member } from '@/types/member';
 import { CONFIG } from '@/lib/config';
@@ -32,7 +33,7 @@ function getMembershipBadgeClass(status: string | undefined) {
   return styles.fileCard;
 }
 
-export function MembersTable({
+export const MembersTable = memo(function MembersTable({
   members,
   loading,
   currentPage,
@@ -432,4 +433,4 @@ export function MembersTable({
       )}
     </div>
   );
-}
+});
