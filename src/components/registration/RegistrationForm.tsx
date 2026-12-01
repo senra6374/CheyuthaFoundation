@@ -22,7 +22,11 @@ import {
   registrationSchema,
   type RegistrationFormValues,
 } from '@/lib/validators/registration';
-import { compressAadhar, compressImage, compressSelfie } from '@/lib/utils/compress-image';
+import {
+  compressAadhar,
+  compressPaymentProof,
+  compressSelfie,
+} from '@/lib/utils/compress-image';
 import {
   uploadAadhar,
   uploadPaymentScreenshot,
@@ -120,9 +124,13 @@ export function RegistrationForm() {
         setPreview(null);
         return;
       }
-      const reader = new FileReader();
-      reader.onload = (ev) => setPreview((ev.target?.result as string) || null);
-      reader.readAsDataURL(file);
+      // Pre-compress immediately in background so Submit takes 0ms for compression
+      if (field === 'selfiePhoto') {
+        void compressSelfie(file).catch(() => {});
+      } else {
+        void compressAadhar(file).catch(() => {});
+      }
+      setPreview(URL.createObjectURL(file));
     };
 
   const handlePaymentFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -144,9 +152,8 @@ export function RegistrationForm() {
     if (isPdf) {
       setPaymentPreview(null);
     } else {
-      const reader = new FileReader();
-      reader.onload = (ev) => setPaymentPreview((ev.target?.result as string) || null);
-      reader.readAsDataURL(file);
+      void compressPaymentProof(file).catch(() => {});
+      setPaymentPreview(URL.createObjectURL(file));
     }
   };
 
@@ -191,6 +198,7 @@ export function RegistrationForm() {
       );
       return;
     }
+    router.prefetch('/success');
     setStep(3);
     scrollToTop();
   };
@@ -220,64 +228,81 @@ export function RegistrationForm() {
     try {
       const applicationId = generateApplicationId();
 
-      setProgressMsg('Preparing & uploading your documents…');
+      setProgressMsg('Submitting your application…');
 
       const paymentFile = data.paymentScreenshot as File;
+      const isPaymentPdf = paymentFile.type === 'application/pdf';
 
-      const selfieTask = (async () => {
-        const blob = await compressSelfie(data.selfiePhoto as File);
-        return uploadSelfie(applicationId, blob);
-      })();
-
-      const aadharTask =
+      const [selfieBlob, aadharBlob, paymentBlob] = await Promise.all([
+        compressSelfie(data.selfiePhoto as File),
         data.aadharPhoto instanceof File
-          ? (async () => {
-              const blob = await compressAadhar(data.aadharPhoto as File);
-              return uploadAadhar(applicationId, blob);
-            })()
-          : Promise.resolve<string | null>(null);
-
-      const paymentTask = (async () => {
-        let paymentBlob: Blob = paymentFile;
-        let paymentContentType = paymentFile.type || 'application/octet-stream';
-        let paymentExt = 'pdf';
-
-        if (paymentFile.type !== 'application/pdf') {
-          paymentBlob = await compressImage(paymentFile, 1400, 1400, 0.8, 'image/jpeg');
-          paymentContentType = 'image/jpeg';
-          paymentExt = 'jpg';
-        }
-
-        return uploadPaymentScreenshot(applicationId, paymentBlob, paymentContentType, paymentExt);
-      })();
-
-      const [selfiePath, aadharPath, paymentScreenshotPath] = await Promise.all([
-        selfieTask,
-        aadharTask,
-        paymentTask,
+          ? compressAadhar(data.aadharPhoto as File)
+          : Promise.resolve<Blob | null>(null),
+        isPaymentPdf ? Promise.resolve<Blob>(paymentFile) : compressPaymentProof(paymentFile),
       ]);
 
-      setProgressMsg('Saving your application…');
-      const res = await fetch('/api/applications/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          applicationId,
-          fullName: data.fullName,
-          gender: data.gender,
-          age: data.age,
-          relation: data.relation,
-          mobile: data.mobile,
-          email: data.email,
-          address: data.address,
-          anyQuery: data.anyQuery || '',
-          aadharPath,
-          selfiePath,
-          paymentScreenshotPath,
-          paymentConfirmed: data.paymentConfirmed,
-          consent: data.consent,
-        }),
-      });
+      const paymentContentType = isPaymentPdf ? 'application/pdf' : 'image/jpeg';
+      const paymentExt = isPaymentPdf ? 'pdf' : 'jpg';
+      const totalBytes = selfieBlob.size + (aadharBlob?.size || 0) + paymentBlob.size;
+
+      let res: Response;
+      // Fast single-request multipart submit when total payload fits comfortably under Vercel's 4.5MB limit
+      if (totalBytes <= 3.5 * 1024 * 1024) {
+        const fd = new FormData();
+        fd.append('applicationId', applicationId);
+        fd.append('fullName', data.fullName);
+        fd.append('gender', data.gender);
+        fd.append('age', String(data.age));
+        fd.append('relation', data.relation);
+        fd.append('mobile', data.mobile);
+        fd.append('email', data.email);
+        fd.append('address', data.address);
+        fd.append('anyQuery', data.anyQuery || '');
+        fd.append('paymentConfirmed', String(data.paymentConfirmed));
+        fd.append('consent', String(data.consent));
+        fd.append('paymentExt', paymentExt);
+        fd.append('selfieFile', new File([selfieBlob], 'selfie.jpg', { type: 'image/jpeg' }));
+        if (aadharBlob) {
+          fd.append('aadharFile', new File([aadharBlob], 'aadhar.jpg', { type: 'image/jpeg' }));
+        }
+        fd.append(
+          'paymentFile',
+          new File([paymentBlob], `payment.${paymentExt}`, { type: paymentContentType })
+        );
+
+        res = await fetch('/api/applications/submit', {
+          method: 'POST',
+          body: fd,
+        });
+      } else {
+        // Fallback for large (>3.5MB) payment PDFs: parallel uploads then JSON submit
+        const [selfiePath, aadharPath, paymentScreenshotPath] = await Promise.all([
+          uploadSelfie(applicationId, selfieBlob),
+          aadharBlob ? uploadAadhar(applicationId, aadharBlob) : Promise.resolve<string | null>(null),
+          uploadPaymentScreenshot(applicationId, paymentBlob, paymentContentType, paymentExt),
+        ]);
+
+        res = await fetch('/api/applications/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            applicationId,
+            fullName: data.fullName,
+            gender: data.gender,
+            age: data.age,
+            relation: data.relation,
+            mobile: data.mobile,
+            email: data.email,
+            address: data.address,
+            anyQuery: data.anyQuery || '',
+            aadharPath,
+            selfiePath,
+            paymentScreenshotPath,
+            paymentConfirmed: data.paymentConfirmed,
+            consent: data.consent,
+          }),
+        });
+      }
 
       const payload = (await res.json().catch(() => ({}))) as {
         ok?: boolean;

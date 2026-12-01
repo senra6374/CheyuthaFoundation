@@ -1,32 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   createServerSupabaseClient,
-  getServerSupabaseConfig,
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
 import { generateMembershipCardPdf } from '@/lib/server/pdf-card';
 import { sendPaymentApprovedCardEmail } from '@/lib/server/mailer';
 import { formatLongDate } from '@/lib/utils/format';
 
-async function generateNextMemberId(): Promise<string> {
-  const { url, key } = getServerSupabaseConfig();
-  const res = await fetch(`${url}/functions/v1/create-member-id`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify({}),
-  });
-  if (!res.ok) {
-    throw new Error(`Member ID generation failed (${res.status})`);
+async function generateNextMemberId(
+  supabase: ReturnType<typeof createServerSupabaseClient>
+): Promise<string> {
+  const yearPrefix = String(new Date().getFullYear()).slice(-2);
+  const prefix = `CF${yearPrefix}`;
+
+  const { data, error } = await supabase
+    .from('members')
+    .select('member_id')
+    .like('member_id', `${prefix}%`)
+    .order('member_id', { ascending: false })
+    .limit(1);
+
+  if (error) {
+    throw new Error(`Member ID generation failed: ${error.message}`);
   }
-  const json = (await res.json()) as { memberId?: string };
-  if (!json.memberId) {
-    throw new Error('Invalid response from create-member-id function');
+
+  let nextNum = 1;
+  if (data && data.length > 0 && data[0].member_id) {
+    const lastSeq = parseInt(String(data[0].member_id).slice(4), 10);
+    if (!isNaN(lastSeq)) nextNum = lastSeq + 1;
   }
-  return json.memberId;
+
+  return `${prefix}${String(nextNum).padStart(4, '0')}`;
 }
 
 export async function POST(
@@ -42,11 +46,14 @@ export async function POST(
   const supabase = createServerSupabaseClient();
 
   try {
-    const { data: member, error: fetchErr } = await supabase
-      .from('members')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
+    const [{ data: member, error: fetchErr }, generatedId, body] = await Promise.all([
+      supabase.from('members').select('*').eq('id', id).maybeSingle(),
+      generateNextMemberId(supabase),
+      request.json().catch(() => ({})) as Promise<{
+        deferPdf?: boolean;
+        skipPhotoUrl?: boolean;
+      }>,
+    ]);
 
     if (fetchErr || !member) {
       return NextResponse.json({ ok: false, error: 'Application not found' }, { status: 404 });
@@ -60,40 +67,34 @@ export async function POST(
       });
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      deferPdf?: boolean;
-      skipPhotoUrl?: boolean;
-    };
-
-    const [memberId, signedSelfieRes] = await Promise.all([
-      member.member_id ? Promise.resolve(member.member_id as string) : generateNextMemberId(),
-      body.deferPdf && !body.skipPhotoUrl && member.selfie_path
-        ? supabase.storage.from('selfie').createSignedUrl(member.selfie_path, 300)
-        : Promise.resolve({ data: null }),
-    ]);
-
+    const memberId: string = member.member_id || generatedId;
     const now = new Date();
     const expiry = new Date(now);
     expiry.setFullYear(expiry.getFullYear() + 1);
 
     if (body.deferPdf) {
-      const { error: updateErr } = await supabase
-        .from('members')
-        .update({
-          member_id: memberId,
-          payment_status: 'verified',
-          membership_status: 'approved',
-          status: 'active',
-          verified_at: member.verified_at || now.toISOString(),
-          approved_at: now.toISOString(),
-          issued_at: now.toISOString(),
-          expires_at: expiry.toISOString(),
-          verified_by: admin.user.email || admin.user.id,
-          rejection_reason: null,
-          rejected_at: null,
-          updated_at: now.toISOString(),
-        })
-        .eq('id', id);
+      const [{ error: updateErr }, signedSelfieRes] = await Promise.all([
+        supabase
+          .from('members')
+          .update({
+            member_id: memberId,
+            payment_status: 'verified',
+            membership_status: 'approved',
+            status: 'active',
+            verified_at: member.verified_at || now.toISOString(),
+            approved_at: now.toISOString(),
+            issued_at: now.toISOString(),
+            expires_at: expiry.toISOString(),
+            verified_by: admin.user.email || admin.user.id,
+            rejection_reason: null,
+            rejected_at: null,
+            updated_at: now.toISOString(),
+          })
+          .eq('id', id),
+        !body.skipPhotoUrl && member.selfie_path
+          ? supabase.storage.from('selfie').createSignedUrl(member.selfie_path, 300)
+          : Promise.resolve({ data: null }),
+      ]);
 
       if (updateErr) {
         throw new Error(`Database update failed: ${updateErr.message}`);

@@ -250,6 +250,7 @@ export function ReviewApplicationModal({
               <img
                 src={selfieUrl}
                 alt="Passport photo"
+                crossOrigin="anonymous"
                 style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 6 }}
               />
             ) : (

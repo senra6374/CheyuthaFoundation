@@ -1,28 +1,81 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
 import { sendApplicationReceivedEmail } from '@/lib/server/mailer';
+import { CONFIG } from '@/lib/config';
 
 const MOBILE_REGEX = /^[6-9]\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const contentTypeHeader = request.headers.get('content-type') || '';
+    const isMultipart = contentTypeHeader.includes('multipart/form-data');
 
-    const applicationId = String(body.applicationId || '').trim();
-    const fullName = String(body.fullName || '').trim();
-    const gender = String(body.gender || '').trim();
-    const age = Number(body.age);
-    const relation = String(body.relation || '').trim();
-    const mobile = String(body.mobile || '').trim();
-    const email = String(body.email || '').trim();
-    const address = String(body.address || '').trim();
-    const anyQuery = String(body.anyQuery || '').trim() || null;
-    const aadharPath = body.aadharPath ? String(body.aadharPath).trim() : null;
-    const selfiePath = String(body.selfiePath || '').trim();
-    const paymentScreenshotPath = String(body.paymentScreenshotPath || '').trim();
-    const paymentConfirmed = Boolean(body.paymentConfirmed);
-    const consent = Boolean(body.consent);
+    let applicationId = '';
+    let fullName = '';
+    let gender = '';
+    let age = NaN;
+    let relation = '';
+    let mobile = '';
+    let email = '';
+    let address = '';
+    let anyQuery: string | null = null;
+    let aadharPath: string | null = null;
+    let selfiePath = '';
+    let paymentScreenshotPath = '';
+    let paymentConfirmed = false;
+    let consent = false;
+
+    let selfieFile: Blob | null = null;
+    let aadharFile: Blob | null = null;
+    let paymentFile: Blob | null = null;
+    let paymentExt = 'jpg';
+
+    if (isMultipart) {
+      const fd = await request.formData();
+      applicationId = String(fd.get('applicationId') || '').trim();
+      fullName = String(fd.get('fullName') || '').trim();
+      gender = String(fd.get('gender') || '').trim();
+      age = Number(fd.get('age'));
+      relation = String(fd.get('relation') || '').trim();
+      mobile = String(fd.get('mobile') || '').trim();
+      email = String(fd.get('email') || '').trim();
+      address = String(fd.get('address') || '').trim();
+      anyQuery = String(fd.get('anyQuery') || '').trim() || null;
+      paymentConfirmed = fd.get('paymentConfirmed') === 'true';
+      consent = fd.get('consent') === 'true';
+      paymentExt = String(fd.get('paymentExt') || 'jpg')
+        .trim()
+        .replace(/[^a-z0-9]/gi, '') || 'jpg';
+
+      const s = fd.get('selfieFile');
+      const a = fd.get('aadharFile');
+      const p = fd.get('paymentFile');
+      selfieFile = s instanceof Blob && s.size > 0 ? s : null;
+      aadharFile = a instanceof Blob && a.size > 0 ? a : null;
+      paymentFile = p instanceof Blob && p.size > 0 ? p : null;
+
+      selfiePath = selfieFile ? `${applicationId}/selfie.jpg` : '';
+      aadharPath = aadharFile ? `${applicationId}/aadhar.jpg` : null;
+      paymentScreenshotPath = paymentFile ? `${applicationId}/payment.${paymentExt}` : '';
+    } else {
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      applicationId = String(body.applicationId || '').trim();
+      fullName = String(body.fullName || '').trim();
+      gender = String(body.gender || '').trim();
+      age = Number(body.age);
+      relation = String(body.relation || '').trim();
+      mobile = String(body.mobile || '').trim();
+      email = String(body.email || '').trim();
+      address = String(body.address || '').trim();
+      anyQuery = String(body.anyQuery || '').trim() || null;
+      aadharPath = body.aadharPath ? String(body.aadharPath).trim() : null;
+      selfiePath = String(body.selfiePath || '').trim();
+      paymentScreenshotPath = String(body.paymentScreenshotPath || '').trim();
+      paymentConfirmed = Boolean(body.paymentConfirmed);
+      consent = Boolean(body.consent);
+    }
 
     if (
       !applicationId ||
@@ -48,20 +101,42 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServerSupabaseClient();
 
-    // Prevent duplicate submission with the same applicationId
-    const { data: existing } = await supabase
-      .from('members')
-      .select('id, application_id, email_status')
-      .eq('application_id', applicationId)
-      .maybeSingle();
+    if (isMultipart && selfieFile && paymentFile) {
+      if (
+        selfieFile.size > MAX_UPLOAD_BYTES ||
+        paymentFile.size > MAX_UPLOAD_BYTES ||
+        (aadharFile && aadharFile.size > MAX_UPLOAD_BYTES)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'Uploaded files must be under 10MB.' },
+          { status: 400 }
+        );
+      }
 
-    if (existing) {
-      return NextResponse.json({
-        ok: true,
-        duplicate: true,
-        applicationId,
-        emailSent: existing.email_status === 'sent',
-      });
+      const uploadOne = async (bucket: string, path: string, blob: Blob, fallbackType: string) => {
+        const buffer = Buffer.from(await blob.arrayBuffer());
+        const { error } = await supabase.storage.from(bucket).upload(path, buffer, {
+          contentType: blob.type || fallbackType,
+          upsert: true,
+          cacheControl: '3600',
+        });
+        if (error) {
+          throw new Error(`Storage upload failed (${bucket}/${path}): ${error.message}`);
+        }
+      };
+
+      await Promise.all([
+        uploadOne(CONFIG.BUCKET_SELFIE, selfiePath, selfieFile, 'image/jpeg'),
+        aadharFile && aadharPath
+          ? uploadOne(CONFIG.BUCKET_AADHAR, aadharPath, aadharFile, 'image/jpeg')
+          : Promise.resolve(),
+        uploadOne(
+          CONFIG.BUCKET_PAYMENTS,
+          paymentScreenshotPath,
+          paymentFile,
+          paymentExt === 'pdf' ? 'application/pdf' : 'image/jpeg'
+        ),
+      ]);
     }
 
     const { error: insertErr } = await supabase.from('members').insert([
@@ -90,6 +165,14 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (insertErr) {
+      if (insertErr.code === '23505') {
+        return NextResponse.json({
+          ok: true,
+          duplicate: true,
+          applicationId,
+          emailSent: true,
+        });
+      }
       return NextResponse.json(
         { ok: false, error: `Database insert failed: ${insertErr.message}` },
         { status: 500 }

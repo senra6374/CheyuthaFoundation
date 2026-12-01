@@ -1,9 +1,10 @@
 /**
  * Compresses an image File using an off-screen canvas element.
- * Target sizes:
- *   - Aadhaar: maxWidth 1200px, quality 0.70 → ~300–500 KB
- *   - Selfie:  maxWidth 800px,  quality 0.65 → ~200–400 KB
+ * Results are cached per File reference + target dimensions so background
+ * pre-compression on file selection finishes before form submission.
  */
+const compressedCache = new WeakMap<File, Map<string, Promise<Blob>>>();
+
 export function compressImage(
   file: File,
   maxWidth = 1200,
@@ -11,7 +12,16 @@ export function compressImage(
   quality = 0.7,
   outputType = 'image/jpeg'
 ): Promise<Blob> {
-  return new Promise((resolve, reject) => {
+  const key = `${maxWidth}x${maxHeight}:${quality}:${outputType}`;
+  let perFile = compressedCache.get(file);
+  if (!perFile) {
+    perFile = new Map();
+    compressedCache.set(file, perFile);
+  }
+  const existing = perFile.get(key);
+  if (existing) return existing;
+
+  const promise = new Promise<Blob>((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
 
@@ -58,18 +68,26 @@ export function compressImage(
 
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
+      perFile?.delete(key);
       reject(new Error('Failed to load image for compression'));
     };
     img.src = objectUrl;
   });
+
+  perFile.set(key, promise);
+  return promise;
 }
 
 export function compressAadhar(file: File): Promise<Blob> {
-  return compressImage(file, 1200, 1200, 0.7, 'image/jpeg');
+  return compressImage(file, 1000, 1000, 0.65, 'image/jpeg');
 }
 
 export function compressSelfie(file: File): Promise<Blob> {
-  return compressImage(file, 800, 800, 0.65, 'image/jpeg');
+  return compressImage(file, 600, 600, 0.65, 'image/jpeg');
+}
+
+export function compressPaymentProof(file: File): Promise<Blob> {
+  return compressImage(file, 1100, 1100, 0.72, 'image/jpeg');
 }
 
 export function blobToDataURL(blob: Blob): Promise<string> {

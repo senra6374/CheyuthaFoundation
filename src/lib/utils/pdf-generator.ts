@@ -30,13 +30,18 @@ export async function generateCardPDF(cardWrapper: HTMLElement): Promise<Blob> {
       );
 
       return html2canvas(cardEl, {
-        scale: 2,
+        scale: 1.5,
         useCORS: true,
         allowTaint: false,
         backgroundColor: '#ffffff',
         logging: false,
         width: 900,
         height: 540,
+        ignoreElements: (el) =>
+          el.parentElement === document.body &&
+          !el.contains(cardWrapper) &&
+          el.tagName !== 'STYLE' &&
+          el.tagName !== 'LINK',
       });
     })
   );
@@ -57,12 +62,12 @@ export async function generateCardPDF(cardWrapper: HTMLElement): Promise<Blob> {
   const startY = (pageH - cardH) / 2;
 
   // Page 1: Front card
-  const frontImg = canvases[0].toDataURL('image/jpeg', 0.86);
+  const frontImg = canvases[0].toDataURL('image/jpeg', 0.84);
   pdf.addImage(frontImg, 'JPEG', margin, startY, cardW, cardH);
 
   // Page 2: Back card
   pdf.addPage();
-  const backImg = canvases[1].toDataURL('image/jpeg', 0.86);
+  const backImg = canvases[1].toDataURL('image/jpeg', 0.84);
   pdf.addImage(backImg, 'JPEG', margin, startY, cardW, cardH);
 
   return pdf.output('blob');
