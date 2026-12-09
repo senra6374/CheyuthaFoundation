@@ -384,6 +384,9 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     fd.append('email', 'ravi@example.com');
     fd.append('address', '12-3-45 Jubilee Hills, Hyderabad 500033');
     fd.append('anyQuery', 'Need dialysis guidance');
+    fd.append('hospitalName', 'NIMS Hyderabad');
+    fd.append('doctorName', 'Dr. Anita Rao');
+    fd.append('membershipPlan', '10_year');
     fd.append('paymentConfirmed', 'true');
     fd.append('consent', 'true');
     fd.append('paymentExt', 'jpg');
@@ -405,6 +408,8 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     // Public status lookup by APP ID and mobile
     const st1 = await (await fetch(`${appUrl}/api/public/status?q=${appId}`)).json();
     assert.equal(st1.member.full_name, 'Ravi Kumar');
+    assert.equal(st1.member.payment_amount, 1000);
+    assert.equal(st1.member.membership_duration_years, 10);
     const st2 = await (await fetch(`${appUrl}/api/public/status?q=9876543210`)).json();
     assert.equal(st2.member.application_id, appId);
     // Sensitive fields must NOT be exposed in public status
@@ -451,6 +456,8 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
       await fetch(`${appUrl}/api/admin/applications`, { headers: { Authorization: `Bearer ${token}` } })
     ).json();
     assert.equal(listJson.members.length, 1);
+    assert.equal(listJson.members[0].hospital_name, 'NIMS Hyderabad');
+    assert.equal(listJson.members[0].doctor_name, 'Dr. Anita Rao');
     memberDbId = listJson.members[0].id;
 
     // PATCH invalid mobile -> 400
@@ -487,10 +494,15 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
         relation: 'Self',
         status: 'inactive',
         address: '12-3-45 Jubilee Hills, Hyderabad',
+        hospital_name: 'Apollo Hospitals',
+        doctor_name: 'Dr. Suresh Reddy',
       }),
     });
     assert.equal(editRes.status, 200);
-    assert.equal((await editRes.json()).member.full_name, 'Ravi Kumar Updated');
+    const editPayload = await editRes.json();
+    assert.equal(editPayload.member.full_name, 'Ravi Kumar Updated');
+    assert.equal(editPayload.member.hospital_name, 'Apollo Hospitals');
+    assert.equal(editPayload.member.doctor_name, 'Dr. Suresh Reddy');
   });
 
   it('handles reject -> resubmit payment -> concurrent approval collision retry -> regenerate card -> verify -> delete', async () => {
@@ -542,6 +554,9 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(approveRes.status, 200, JSON.stringify(approveJson));
     assignedMemberId = approveJson.memberId;
     assert.ok(assignedMemberId.endsWith('0002'), `Expected retry to assign 0002, got ${assignedMemberId}`);
+    const issuedYear = new Date(approveJson.issuedAt).getUTCFullYear();
+    const expiryYear = new Date(approveJson.expiresAt).getUTCFullYear();
+    assert.equal(expiryYear - issuedYear, 10);
 
     // Regenerate card PDF
     const regenFd = new FormData();

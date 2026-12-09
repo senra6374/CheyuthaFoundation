@@ -31,6 +31,8 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
   const [relation, setRelation] = useState(member?.relation || '');
   const [status, setStatus] = useState<MemberStatus>(member?.status || 'active');
   const [address, setAddress] = useState(member?.address || '');
+  const [hospitalName, setHospitalName] = useState(member?.hospital_name || '');
+  const [doctorName, setDoctorName] = useState(member?.doctor_name || '');
   const [anyQuery, setAnyQuery] = useState(member?.any_query || '');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -86,6 +88,8 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
         relation: relation.trim(),
         status,
         address: trimmedAddress,
+        hospital_name: hospitalName.trim() || null,
+        doctor_name: doctorName.trim() || null,
         any_query: anyQuery.trim() || null,
         updated_at: new Date().toISOString(),
       });
@@ -154,6 +158,24 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
           <div className={styles.full}>
             <label>Address</label>
             <textarea value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+          <div>
+            <label>Hospital Name (optional)</label>
+            <input
+              type="text"
+              maxLength={150}
+              value={hospitalName}
+              onChange={(e) => setHospitalName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label>Doctor Name (optional)</label>
+            <input
+              type="text"
+              maxLength={150}
+              value={doctorName}
+              onChange={(e) => setDoctorName(e.target.value)}
+            />
           </div>
           <div className={styles.full}>
             <label>Any Query / Notes</label>

@@ -365,6 +365,7 @@ export function AdminDashboard() {
         void (async () => {
           try {
             const { renderHealthCardPdfBlob } = await import('@/lib/utils/render-card-pdf');
+            const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
             const pdfBlob = await renderHealthCardPdfBlob({
               fullName: member.full_name,
               memberId: assignedMemberId,
@@ -373,6 +374,7 @@ export function AdminDashboard() {
               issueDate: formatLongDate(issuedAt),
               expiryDate: formatLongDate(expiresAt),
               verifyUrl: `${window.location.origin}/verify?id=${encodeURIComponent(assignedMemberId)}`,
+              durationYears,
               photoUrl,
             });
 

@@ -16,6 +16,8 @@ export interface Member {
   email: string;
   address: string;
   any_query: string | null;
+  hospital_name?: string | null;
+  doctor_name?: string | null;
   aadhar_path: string | null;
   selfie_path: string | null;
   payment_screenshot_path: string | null;
@@ -48,5 +50,7 @@ export interface MemberUpdate {
   status: MemberStatus;
   address: string;
   any_query: string | null;
+  hospital_name?: string | null;
+  doctor_name?: string | null;
   updated_at: string;
 }

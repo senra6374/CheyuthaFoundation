@@ -88,8 +88,11 @@ describe('registrationSchema validation', () => {
       email: 'sita@example.com',
       address: '12-4-56 Banjara Hills, Hyderabad',
       anyQuery: 'Need dialysis assistance',
+      hospitalName: 'NIMS Hospital',
+      doctorName: 'Dr. Ramesh Kumar',
       aadharPhoto: null,
       selfiePhoto: selfie,
+      membershipPlan: '10_year',
       paymentScreenshot: payment,
       paymentConfirmed: true,
       consent: true,
@@ -111,6 +114,7 @@ describe('registrationSchema validation', () => {
       email: 'not-an-email',
       address: 'Short',
       selfiePhoto: goodImg,
+      membershipPlan: '1_year',
       paymentScreenshot: badFile,
       paymentConfirmed: false,
       consent: false,
@@ -151,6 +155,7 @@ describe('server PDF card generator', () => {
       issueDate: '9 December 2026',
       expiryDate: '9 December 2027',
       verifyUrl: 'https://cheyuthafoundation.vercel.app/verify?id=CF260042',
+      durationYears: 10,
       photoBytes: null,
     });
 

@@ -80,12 +80,13 @@ export function CardPreviewModal({
 
   if (!member) return null;
 
+  const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
   const issueIso = member.issued_at || member.created_at;
   const expiryIso =
     member.expires_at ||
     (() => {
       const d = new Date(issueIso);
-      d.setFullYear(d.getFullYear() + 1);
+      d.setFullYear(d.getFullYear() + durationYears);
       return d.toISOString();
     })();
 
@@ -108,6 +109,7 @@ export function CardPreviewModal({
         issueDate: formatLongDate(issueIso),
         expiryDate: formatLongDate(expiryIso),
         verifyUrl,
+        durationYears,
         photoUrl,
       });
 
@@ -192,6 +194,7 @@ export function CardPreviewModal({
           issueDate={formatLongDate(issueIso)}
           expiryDate={formatLongDate(expiryIso)}
           verifyUrl={verifyUrl}
+          durationYears={durationYears}
           photoUrl={photoUrl}
           side={side}
         />

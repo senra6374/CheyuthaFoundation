@@ -35,6 +35,8 @@ export async function PATCH(
     const status = String(body.status || '').trim();
     const address = String(body.address || '').trim();
     const anyQuery = body.any_query ? String(body.any_query).trim().slice(0, 500) : null;
+    const hospitalName = body.hospital_name ? String(body.hospital_name).trim().slice(0, 150) : null;
+    const doctorName = body.doctor_name ? String(body.doctor_name).trim().slice(0, 150) : null;
 
     if (fullName.length < 2 || !gender || !mobileNumber || !email || !address) {
       return NextResponse.json(
@@ -78,6 +80,8 @@ export async function PATCH(
         status,
         address,
         any_query: anyQuery,
+        hospital_name: hospitalName,
+        doctor_name: doctorName,
         updated_at: new Date().toISOString(),
       })
       .eq('id', id)

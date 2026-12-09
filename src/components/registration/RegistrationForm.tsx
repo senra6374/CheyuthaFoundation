@@ -15,7 +15,7 @@ import {
   Pencil,
   ShieldCheck,
 } from 'lucide-react';
-import { CONFIG } from '@/lib/config';
+import { CONFIG, MEMBERSHIP_PLANS, resolveMembershipPlan } from '@/lib/config';
 import { CustomSelect, type SelectOption } from '@/components/ui/CustomSelect';
 import {
   registrationSchema,
@@ -106,12 +106,17 @@ export function RegistrationForm() {
       email: '',
       address: '',
       anyQuery: '',
+      hospitalName: '',
+      doctorName: '',
+      membershipPlan: '1_year',
       paymentConfirmed: false,
       consent: false,
     },
   });
 
   const formValues = useWatch({ control });
+  const selectedPlan = resolveMembershipPlan(formValues.membershipPlan);
+  const formattedFee = selectedPlan.amount.toLocaleString('en-IN');
 
   const scrollToTop = () => {
     cardTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -198,6 +203,8 @@ export function RegistrationForm() {
       'mobile',
       'email',
       'address',
+      'hospitalName',
+      'doctorName',
       'aadharPhoto',
       'selfiePhoto',
     ]);
@@ -211,10 +218,10 @@ export function RegistrationForm() {
 
   const goToStep3 = async () => {
     setGlobalError(null);
-    const valid = await trigger(['paymentScreenshot', 'paymentConfirmed']);
+    const valid = await trigger(['membershipPlan', 'paymentScreenshot', 'paymentConfirmed']);
     if (!valid) {
       setGlobalError(
-        'Please upload your ₹250 payment screenshot and confirm the payment checkbox.'
+        `Please upload your ₹${formattedFee} payment screenshot and confirm the payment checkbox.`
       );
       return;
     }
@@ -281,6 +288,9 @@ export function RegistrationForm() {
         fd.append('email', data.email);
         fd.append('address', data.address);
         fd.append('anyQuery', data.anyQuery || '');
+        fd.append('hospitalName', data.hospitalName || '');
+        fd.append('doctorName', data.doctorName || '');
+        fd.append('membershipPlan', data.membershipPlan);
         fd.append('paymentConfirmed', String(data.paymentConfirmed));
         fd.append('consent', String(data.consent));
         fd.append('paymentExt', paymentExt);
@@ -318,6 +328,9 @@ export function RegistrationForm() {
             email: data.email,
             address: data.address,
             anyQuery: data.anyQuery || '',
+            hospitalName: data.hospitalName || '',
+            doctorName: data.doctorName || '',
+            membershipPlan: data.membershipPlan,
             aadharPath,
             selfiePath,
             paymentScreenshotPath,
@@ -337,11 +350,14 @@ export function RegistrationForm() {
         throw new Error(payload.error || 'Application submission failed');
       }
 
+      const submittedPlan = resolveMembershipPlan(data.membershipPlan);
       const params = new URLSearchParams({
         appId: applicationId,
         name: data.fullName,
         email: data.email,
         emailStatus: payload.emailSent ? 'sent' : 'failed',
+        amount: String(submittedPlan.amount),
+        years: String(submittedPlan.durationYears),
       });
       const successUrl = new URL(`/success?${params.toString()}`, window.location.origin);
       window.location.assign(successUrl.toString());
@@ -357,8 +373,8 @@ export function RegistrationForm() {
 
   const upiUri = `upi://pay?pa=${encodeURIComponent(CONFIG.UPI_ID)}&pn=${encodeURIComponent(
     CONFIG.UPI_PAYEE_NAME
-  )}&am=${CONFIG.MEMBERSHIP_FEE_INR}&cu=INR&tn=${encodeURIComponent(
-    'Cheyutha Membership Fee'
+  )}&am=${selectedPlan.amount}&cu=INR&tn=${encodeURIComponent(
+    `Cheyutha ${selectedPlan.shortLabel} Membership`
   )}`;
 
   return (
@@ -597,6 +613,36 @@ export function RegistrationForm() {
                       <span className={styles.errorMsg} />
                     </div>
                   </div>
+
+                  <div className={styles.formRow}>
+                    <div className={styles.formGroup}>
+                      <label htmlFor="hospitalName">Hospital Name (optional)</label>
+                      <input
+                        id="hospitalName"
+                        type="text"
+                        maxLength={150}
+                        placeholder="Current or preferred hospital"
+                        {...register('hospitalName')}
+                      />
+                      <span className={styles.errorMsg} role="alert">
+                        {errors.hospitalName?.message || ''}
+                      </span>
+                    </div>
+
+                    <div className={styles.formGroup}>
+                      <label htmlFor="doctorName">Doctor Name (optional)</label>
+                      <input
+                        id="doctorName"
+                        type="text"
+                        maxLength={150}
+                        placeholder="Consulting doctor name"
+                        {...register('doctorName')}
+                      />
+                      <span className={styles.errorMsg} role="alert">
+                        {errors.doctorName?.message || ''}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 <div className={styles.splitRight}>
@@ -699,7 +745,7 @@ export function RegistrationForm() {
 
               <div className={styles.actionBar}>
                 <span style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
-                  Next step: Pay the ₹250 annual fee via UPI and upload your payment screenshot.
+                  Next step: Choose 1-Year (₹250) or 10-Year (₹1,000) plan, pay via UPI, and upload screenshot.
                 </span>
                 <div className={styles.navBtns}>
                   <button type="button" className={styles.submitBtn} onClick={goToStep2}>
@@ -717,20 +763,55 @@ export function RegistrationForm() {
           {step === 2 && (
             <div className={styles.stepPanel}>
               <div className={styles.formHeader}>
-                <h2>Step 2 — UPI Payment (₹250 / 1 Year)</h2>
-                <p>Scan the official QR code or pay via UPI ID, then upload your payment proof</p>
+                <h2>
+                  Step 2 — Choose Plan &amp; UPI Payment (₹{formattedFee} / {selectedPlan.shortLabel})
+                </h2>
+                <p>Select your membership validity, pay via QR or UPI ID, and upload payment proof</p>
               </div>
 
               <div className={styles.paymentGrid}>
                 <div className={`${styles.paymentCol} ${styles.paymentColLeft}`}>
+                  <div className={styles.planSelectorWrap}>
+                    <span className={styles.upiLabel}>Select Membership Plan</span>
+                    <div className={styles.planGrid} role="radiogroup" aria-label="Membership plan">
+                      {MEMBERSHIP_PLANS.map((plan) => {
+                        const isSelected = selectedPlan.id === plan.id;
+                        return (
+                          <button
+                            key={plan.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            className={`${styles.planCard} ${
+                              isSelected ? styles.planCardActive : ''
+                            }`}
+                            onClick={() =>
+                              setValue('membershipPlan', plan.id, { shouldValidate: true })
+                            }
+                          >
+                            <div className={styles.planTopRow}>
+                              <span className={styles.planTitle}>{plan.title}</span>
+                              <span className={styles.planPrice}>
+                                ₹{plan.amount.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <span className={styles.planSub}>{plan.subtitle}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className={styles.feeBanner}>
                     <div>
-                      <div className={styles.feeLabel}>Membership Fee (1 Year Validity)</div>
+                      <div className={styles.feeLabel}>
+                        Membership Fee ({selectedPlan.shortLabel} Validity)
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                        ₹250 per person • Manual admin verification
+                        ₹{formattedFee} per person • Manual admin verification
                       </div>
                     </div>
-                    <div className={styles.feeAmount}>₹250</div>
+                    <div className={styles.feeAmount}>₹{formattedFee}</div>
                   </div>
 
                   <div className={styles.qrCard}>
@@ -778,7 +859,7 @@ export function RegistrationForm() {
                   <ol className={styles.instructionsList}>
                     <li>Open Google Pay, PhonePe, Paytm, or BHIM on your phone.</li>
                     <li>
-                      Scan the QR code above or send <strong>₹250</strong> to{' '}
+                      Scan the QR code above or send <strong>₹{formattedFee}</strong> to{' '}
                       <strong>{CONFIG.UPI_ID}</strong>.
                     </li>
                     <li>
@@ -879,8 +960,8 @@ export function RegistrationForm() {
                     <label className={styles.checkboxLabel}>
                       <input type="checkbox" {...register('paymentConfirmed')} />
                       <span>
-                        I have completed the payment of ₹250 and uploaded the payment screenshot.{' '}
-                        <span className={styles.req}>*</span>
+                        I have completed the payment of ₹{formattedFee} ({selectedPlan.shortLabel})
+                        and uploaded the payment screenshot. <span className={styles.req}>*</span>
                       </span>
                     </label>
                     <span className={styles.errorMsg} role="alert">
@@ -963,6 +1044,18 @@ export function RegistrationForm() {
                       <span className={styles.reviewKey}>Address</span>
                       <span className={styles.reviewVal}>{formValues.address}</span>
                     </div>
+                    {formValues.hospitalName && (
+                      <div className={styles.reviewRow}>
+                        <span className={styles.reviewKey}>Hospital Name</span>
+                        <span className={styles.reviewVal}>{formValues.hospitalName}</span>
+                      </div>
+                    )}
+                    {formValues.doctorName && (
+                      <div className={styles.reviewRow}>
+                        <span className={styles.reviewKey}>Doctor Name</span>
+                        <span className={styles.reviewVal}>{formValues.doctorName}</span>
+                      </div>
+                    )}
                     {formValues.anyQuery && (
                       <div className={styles.reviewRow}>
                         <span className={styles.reviewKey}>Query</span>
@@ -1019,11 +1112,11 @@ export function RegistrationForm() {
                   <div className={styles.reviewList}>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Membership Duration</span>
-                      <span className={styles.reviewVal}>1 Year</span>
+                      <span className={styles.reviewVal}>{selectedPlan.shortLabel}</span>
                     </div>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Membership Fee</span>
-                      <span className={styles.reviewVal}>₹250</span>
+                      <span className={styles.reviewVal}>₹{formattedFee}</span>
                     </div>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Payment Proof</span>

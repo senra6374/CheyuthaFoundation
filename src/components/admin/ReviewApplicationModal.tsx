@@ -159,9 +159,23 @@ export function ReviewApplicationModal({
           <div>
             <label>Fee &amp; Duration</label>
             <div style={{ fontSize: '0.85rem' }}>
-              ₹{member.payment_amount || 250} / {member.membership_duration_years || 1} Year
+              ₹{(member.payment_amount || 250).toLocaleString('en-IN')} /{' '}
+              {member.membership_duration_years || 1}{' '}
+              {(member.membership_duration_years || 1) === 1 ? 'Year' : 'Years'}
             </div>
           </div>
+          {(member.hospital_name || member.doctor_name) && (
+            <>
+              <div>
+                <label>Hospital Name</label>
+                <div style={{ fontSize: '0.85rem' }}>{member.hospital_name || '—'}</div>
+              </div>
+              <div>
+                <label>Doctor Name</label>
+                <div style={{ fontSize: '0.85rem' }}>{member.doctor_name || '—'}</div>
+              </div>
+            </>
+          )}
           <div className={styles.full}>
             <label>Address</label>
             <div style={{ fontSize: '0.85rem' }}>{member.address}</div>

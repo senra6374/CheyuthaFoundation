@@ -689,6 +689,68 @@
   border-right: 1px solid var(--border-subtle);
 }
 
+.planSelectorWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.planGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.planCard {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.planCard:hover {
+  border-color: var(--brand-secondary);
+  background: var(--bg-subtle);
+}
+
+.planCardActive {
+  border-color: var(--brand-primary);
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 2px rgba(11, 79, 92, 0.14);
+}
+
+.planTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.planTitle {
+  font-family: var(--font-head);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.planPrice {
+  font-family: var(--font-head);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--brand-primary);
+}
+
+.planSub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
 .feeBanner {
   display: flex;
   align-items: center;
@@ -1211,6 +1273,10 @@
   .qrCard {
     flex-direction: column;
     text-align: center;
+  }
+
+  .planGrid {
+    grid-template-columns: 1fr;
   }
 
   .upiIdBox,

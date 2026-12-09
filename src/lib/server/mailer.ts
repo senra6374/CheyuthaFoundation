@@ -228,22 +228,28 @@ export async function sendApplicationReceivedEmail(params: {
   email: string;
   applicationId: string;
   statusUrl: string;
+  paymentAmount?: number;
+  durationYears?: number;
 }): Promise<string | null> {
   const safeName = escapeHtml(params.fullName);
   const safeAppId = escapeHtml(params.applicationId);
   const safeStatusUrl = escapeHtml(params.statusUrl);
+  const amount = params.paymentAmount === 1000 ? 1000 : 250;
+  const years = params.durationYears === 10 ? 10 : 1;
+  const durationLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+  const formattedAmount = amount.toLocaleString('en-IN');
   const subject = `Membership Application Received (${params.applicationId}) – Payment Under Review`;
 
   const html = wrapEmailHtml(
     subject,
     `
     <p>Dear ${safeName},</p>
-    <p>Your membership registration has been <strong>received successfully</strong>. Our team will verify your ₹250 UPI payment screenshot shortly.</p>
+    <p>Your membership registration has been <strong>received successfully</strong>. Our team will verify your ₹${formattedAmount} UPI payment screenshot shortly.</p>
     <div style="background: #ebf4f5; border: 1px solid #c6dfe3; border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
       <p style="margin: 4px 0;"><strong>Application Reference ID:</strong> ${safeAppId}</p>
       <p style="margin: 4px 0;"><strong>Applicant Name:</strong> ${safeName}</p>
-      <p style="margin: 4px 0;"><strong>Membership Fee:</strong> ₹250</p>
-      <p style="margin: 4px 0;"><strong>Membership Duration:</strong> 1 Year</p>
+      <p style="margin: 4px 0;"><strong>Membership Fee:</strong> ₹${formattedAmount}</p>
+      <p style="margin: 4px 0;"><strong>Membership Duration:</strong> ${durationLabel}</p>
       <p style="margin: 4px 0;"><strong>Payment Status:</strong> Under Review</p>
     </div>
     <p>Once verified, your official Membership Health Card PDF will be emailed to you.</p>
@@ -258,12 +264,12 @@ export async function sendApplicationReceivedEmail(params: {
     '',
     `Dear ${params.fullName},`,
     '',
-    'Your membership registration has been received successfully. Our team will verify your Rs. 250 UPI payment screenshot shortly.',
+    `Your membership registration has been received successfully. Our team will verify your Rs. ${formattedAmount} UPI payment screenshot shortly.`,
     '',
     `Application Reference ID: ${params.applicationId}`,
     `Applicant Name: ${params.fullName}`,
-    'Membership Fee: Rs. 250',
-    'Membership Duration: 1 Year',
+    `Membership Fee: Rs. ${formattedAmount}`,
+    `Membership Duration: ${durationLabel}`,
     'Payment Status: Under Review',
     '',
     'Once verified, your official Membership Health Card PDF will be emailed to you.',
@@ -290,6 +296,8 @@ export async function sendPaymentApprovedCardEmail(params: {
   expiryDate: string;
   pdfBuffer: Buffer;
   statusUrl?: string;
+  paymentAmount?: number;
+  durationYears?: number;
 }): Promise<string | null> {
   const safeName = escapeHtml(params.fullName);
   const safeMemberId = escapeHtml(params.memberId);
@@ -297,6 +305,10 @@ export async function sendPaymentApprovedCardEmail(params: {
   const safeIssue = escapeHtml(params.issueDate);
   const safeExpiry = escapeHtml(params.expiryDate);
   const safeFileId = params.memberId.replace(/[^A-Za-z0-9_-]/g, '') || 'member';
+  const amount = params.paymentAmount === 1000 ? 1000 : 250;
+  const years = params.durationYears === 10 ? 10 : 1;
+  const durationLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+  const formattedAmount = amount.toLocaleString('en-IN');
   const subject = `Membership Approved – Cheyutha Foundation Health Card (${params.memberId})`;
 
   const portalBlock = params.statusUrl
@@ -308,12 +320,12 @@ export async function sendPaymentApprovedCardEmail(params: {
     subject,
     `
     <p>Dear ${safeName},</p>
-    <p>Your ₹250 membership payment has been <strong>verified</strong> and your Cheyutha Foundation membership is now <strong>approved</strong>.</p>
+    <p>Your ₹${formattedAmount} membership payment has been <strong>verified</strong> and your Cheyutha Foundation membership is now <strong>approved</strong>.</p>
     <div style="background: #ecfdf3; border: 1px solid #a7f3d0; border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
       <p style="margin: 4px 0;"><strong>Official Membership ID:</strong> ${safeMemberId}</p>
       <p style="margin: 4px 0;"><strong>Application Reference:</strong> ${safeAppId}</p>
       <p style="margin: 4px 0;"><strong>Issue Date:</strong> ${safeIssue}</p>
-      <p style="margin: 4px 0;"><strong>Valid Until:</strong> ${safeExpiry} (1 Year)</p>
+      <p style="margin: 4px 0;"><strong>Valid Until:</strong> ${safeExpiry} (${durationLabel})</p>
     </div>
     <p>Your official Membership Health Card is attached to this email as a PDF file (${safeFileId}-health-card.pdf).</p>
     ${portalBlock}`
@@ -324,12 +336,12 @@ export async function sendPaymentApprovedCardEmail(params: {
     '',
     `Dear ${params.fullName},`,
     '',
-    'Your Rs. 250 membership payment has been verified and your Cheyutha Foundation membership is now approved.',
+    `Your Rs. ${formattedAmount} membership payment has been verified and your Cheyutha Foundation membership is now approved.`,
     '',
     `Official Membership ID: ${params.memberId}`,
     `Application Reference: ${params.applicationId}`,
     `Issue Date: ${params.issueDate}`,
-    `Valid Until: ${params.expiryDate} (1 Year)`,
+    `Valid Until: ${params.expiryDate} (${durationLabel})`,
     '',
     `Your official Membership Health Card PDF is attached (${safeFileId}-health-card.pdf).`,
     ...(params.statusUrl ? [`Check status / download anytime: ${params.statusUrl}`] : []),
@@ -359,11 +371,14 @@ export async function sendPaymentRejectedEmail(params: {
   applicationId: string;
   rejectionReason: string;
   resubmitUrl: string;
+  paymentAmount?: number;
 }): Promise<string | null> {
   const safeName = escapeHtml(params.fullName);
   const safeAppId = escapeHtml(params.applicationId);
   const safeReason = escapeHtml(params.rejectionReason);
   const safeUrl = escapeHtml(params.resubmitUrl);
+  const amount = params.paymentAmount === 1000 ? 1000 : 250;
+  const formattedAmount = amount.toLocaleString('en-IN');
   const subject = `Payment Verification Update – Application ${params.applicationId}`;
 
   const html = wrapEmailHtml(
@@ -375,7 +390,7 @@ export async function sendPaymentRejectedEmail(params: {
       <p style="margin: 0 0 6px 0;"><strong>Reason:</strong></p>
       <p style="margin: 0;">${safeReason}</p>
     </div>
-    <p>Please upload a clear screenshot of your ₹250 UPI payment (showing the transaction ID/UTR and status) using your application status page:</p>
+    <p>Please upload a clear screenshot of your ₹${formattedAmount} UPI payment (showing the transaction ID/UTR and status) using your application status page:</p>
     <p>
       <a href="${safeUrl}" style="color: #0e6b7d; font-weight: bold;">${safeUrl}</a>
     </p>`
@@ -389,7 +404,7 @@ export async function sendPaymentRejectedEmail(params: {
     `We could not verify the payment screenshot submitted for your membership application (${params.applicationId}).`,
     `Reason: ${params.rejectionReason}`,
     '',
-    'Please upload a clear screenshot of your Rs. 250 UPI payment (showing the transaction ID/UTR and status) here:',
+    `Please upload a clear screenshot of your Rs. ${formattedAmount} UPI payment (showing the transaction ID/UTR and status) here:`,
     params.resubmitUrl,
     '',
     'Helpline: 8328605200 | www.cfotindia.org',

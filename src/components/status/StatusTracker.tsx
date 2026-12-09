@@ -188,6 +188,10 @@ export function StatusTracker() {
   const isRejected = member?.payment_status === 'rejected';
   const isApproved = member?.membership_status === 'approved';
   const isIssued = Boolean(isApproved && member?.card_pdf_path);
+  const paymentAmount = Number(member?.payment_amount) === 1000 ? 1000 : 250;
+  const formattedAmount = paymentAmount.toLocaleString('en-IN');
+  const durationYears = Number(member?.membership_duration_years) === 10 ? 10 : 1;
+  const durationLower = `${durationYears} ${durationYears === 1 ? 'year' : 'years'}`;
 
   return (
     <div className={styles.splitLayout}>
@@ -267,7 +271,7 @@ export function StatusTracker() {
               </p>
               <div className={styles.resubmitArea}>
                 <label htmlFor="resubmitPayment" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Upload a clear ₹250 UPI payment screenshot (JPG, PNG, or PDF):
+                  Upload a clear ₹{formattedAmount} UPI payment screenshot (JPG, PNG, or PDF):
                 </label>
                 <input
                   id="resubmitPayment"
@@ -299,7 +303,7 @@ export function StatusTracker() {
               <div className={styles.timelineContent}>
                 <div className={styles.timelineTitle}>1. Registration Submitted</div>
                 <div className={styles.timelineDesc}>
-                  Application details, documents, and ₹250 payment screenshot received.
+                  Application details, documents, and ₹{formattedAmount} payment screenshot received.
                 </div>
                 <div className={styles.timelineTime}>{formatDate(member.created_at)}</div>
               </div>
@@ -335,7 +339,7 @@ export function StatusTracker() {
                     ? 'Payment was rejected. Please resubmit your payment screenshot above.'
                     : isVerified
                     ? 'Admin review completed.'
-                    : 'Our admin team is verifying your ₹250 UPI payment screenshot.'}
+                    : `Our admin team is verifying your ₹${formattedAmount} UPI payment screenshot.`}
                 </div>
               </div>
             </li>
@@ -355,7 +359,7 @@ export function StatusTracker() {
                 <div className={styles.timelineTitle}>3. Payment Verified</div>
                 <div className={styles.timelineDesc}>
                   {isVerified
-                    ? '₹250 membership payment verified by administrator.'
+                    ? `₹${formattedAmount} membership payment verified by administrator.`
                     : 'Pending manual payment verification.'}
                 </div>
                 {member.verified_at && (
@@ -379,7 +383,7 @@ export function StatusTracker() {
                 <div className={styles.timelineTitle}>4. Membership Approved</div>
                 <div className={styles.timelineDesc}>
                   {isApproved
-                    ? `Approved for 1 year (Valid until ${formatDate(member.expires_at)}).`
+                    ? `Approved for ${durationLower} (Valid until ${formatDate(member.expires_at)}).`
                     : 'Awaiting payment verification.'}
                 </div>
                 {member.approved_at && (

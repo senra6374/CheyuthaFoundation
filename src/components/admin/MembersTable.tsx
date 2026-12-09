@@ -141,7 +141,7 @@ export const MembersTable = memo(function MembersTable({
                           className={`${styles.fileBtn} ${styles.fileCard}`}
                           onClick={() => onReview(m)}
                         >
-                          ₹250 Proof
+                          ₹{(m.payment_amount || 250).toLocaleString('en-IN')} Proof
                         </button>
                       ) : (
                         <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>
@@ -299,7 +299,7 @@ export const MembersTable = memo(function MembersTable({
                     className={`${styles.fileBtn} ${styles.fileCard}`}
                     onClick={() => onReview(m)}
                   >
-                    ₹250 Proof
+                    ₹{(m.payment_amount || 250).toLocaleString('en-IN')} Proof
                   </button>
                 ) : (
                   <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>

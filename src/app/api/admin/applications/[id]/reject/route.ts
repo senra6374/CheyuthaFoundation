@@ -73,6 +73,7 @@ export async function POST(
             applicationId,
             rejectionReason,
             resubmitUrl,
+            paymentAmount: Number(member.payment_amount) === 1000 ? 1000 : 250,
           });
           emailSent = true;
         } catch (mailErr) {

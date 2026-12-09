@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const supabase = createServerSupabaseClient();
     const { data, error } = await supabase
       .from('members')
-      .select('full_name, member_id, status, membership_status, created_at, issued_at, expires_at')
+      .select('full_name, member_id, status, membership_status, membership_duration_years, created_at, issued_at, expires_at')
       .eq('member_id', rawId)
       .maybeSingle();
 
@@ -42,8 +42,9 @@ export async function GET(request: NextRequest) {
     const issueDate = data.issued_at || data.created_at;
     let expiryDate = data.expires_at;
     if (!expiryDate && issueDate) {
+      const years = Number(data.membership_duration_years) === 10 ? 10 : 1;
       const d = new Date(issueDate);
-      d.setFullYear(d.getFullYear() + 1);
+      d.setFullYear(d.getFullYear() + years);
       expiryDate = d.toISOString();
     }
 

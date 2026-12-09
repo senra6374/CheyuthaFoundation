@@ -4,9 +4,9 @@ import {
   getPublicOrigin,
   isSupabaseNetworkError,
 } from '@/lib/server/supabase-admin';
-import { isMailConfigured, sendApplicationReceivedEmail } from '@/lib/server/mailer';
+import { sendApplicationReceivedEmail, isMailConfigured } from '@/lib/server/mailer';
 import { checkRateLimit } from '@/lib/server/rate-limit';
-import { CONFIG } from '@/lib/config';
+import { CONFIG, resolveMembershipPlan } from '@/lib/config';
 
 const MOBILE_REGEX = /^[6-9]\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -34,6 +34,9 @@ export async function POST(request: NextRequest) {
     let email = '';
     let address = '';
     let anyQuery: string | null = null;
+    let hospitalName: string | null = null;
+    let doctorName: string | null = null;
+    let membershipPlanInput: string | number | null = null;
     let aadharPath: string | null = null;
     let selfiePath = '';
     let paymentScreenshotPath = '';
@@ -56,6 +59,9 @@ export async function POST(request: NextRequest) {
       email = String(fd.get('email') || '').trim();
       address = String(fd.get('address') || '').trim();
       anyQuery = String(fd.get('anyQuery') || '').trim().slice(0, 500) || null;
+      hospitalName = String(fd.get('hospitalName') || '').trim().slice(0, 150) || null;
+      doctorName = String(fd.get('doctorName') || '').trim().slice(0, 150) || null;
+      membershipPlanInput = String(fd.get('membershipPlan') || fd.get('durationYears') || '1_year').trim();
       paymentConfirmed = fd.get('paymentConfirmed') === 'true';
       consent = fd.get('consent') === 'true';
       paymentExt = String(fd.get('paymentExt') || 'jpg')
@@ -83,6 +89,12 @@ export async function POST(request: NextRequest) {
       email = String(body.email || '').trim();
       address = String(body.address || '').trim();
       anyQuery = String(body.anyQuery || '').trim().slice(0, 500) || null;
+      hospitalName = String(body.hospitalName || '').trim().slice(0, 150) || null;
+      doctorName = String(body.doctorName || '').trim().slice(0, 150) || null;
+      membershipPlanInput =
+        (body.membershipPlan as string | undefined) ||
+        (body.durationYears as string | number | undefined) ||
+        '1_year';
       aadharPath = body.aadharPath ? String(body.aadharPath).trim() : null;
       selfiePath = String(body.selfiePath || '').trim();
       paymentScreenshotPath = String(body.paymentScreenshotPath || '').trim();
@@ -186,6 +198,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const selectedPlan = resolveMembershipPlan(membershipPlanInput);
+
     const { error: insertErr } = await supabase.from('members').insert([
       {
         application_id: applicationId,
@@ -198,12 +212,14 @@ export async function POST(request: NextRequest) {
         email,
         address,
         any_query: anyQuery,
+        hospital_name: hospitalName,
+        doctor_name: doctorName,
         aadhar_path: aadharPath,
         selfie_path: selfiePath,
         payment_screenshot_path: paymentScreenshotPath,
         card_pdf_path: null,
-        payment_amount: 250,
-        membership_duration_years: 1,
+        payment_amount: selectedPlan.amount,
+        membership_duration_years: selectedPlan.durationYears,
         payment_status: 'under_review',
         membership_status: 'pending_approval',
         status: 'inactive',
@@ -242,6 +258,8 @@ export async function POST(request: NextRequest) {
             email,
             applicationId,
             statusUrl,
+            paymentAmount: selectedPlan.amount,
+            durationYears: selectedPlan.durationYears,
           });
           emailSent = true;
         } catch (mailErr) {

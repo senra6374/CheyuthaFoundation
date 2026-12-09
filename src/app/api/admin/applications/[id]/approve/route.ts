@@ -69,9 +69,11 @@ export async function POST(
     }
 
     let memberId: string = member.member_id || generatedId;
+    const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
+    const paymentAmount = Number(member.payment_amount) === 1000 ? 1000 : 250;
     const now = new Date();
     const expiry = new Date(now);
-    expiry.setFullYear(expiry.getFullYear() + 1);
+    expiry.setFullYear(expiry.getFullYear() + durationYears);
 
     if (body.deferPdf) {
       let updateErr: { code?: string; message: string } | null = null;
@@ -141,6 +143,7 @@ export async function POST(
       issueDate: issueDateStr,
       expiryDate: expiryDateStr,
       verifyUrl,
+      durationYears,
       photoBytes,
     });
 
@@ -198,6 +201,8 @@ export async function POST(
         expiryDate: expiryDateStr,
         pdfBuffer,
         statusUrl,
+        paymentAmount,
+        durationYears,
       });
       emailSent = true;
     } catch (mailErr) {

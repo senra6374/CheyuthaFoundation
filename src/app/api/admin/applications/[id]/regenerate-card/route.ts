@@ -63,11 +63,13 @@ export async function POST(
       asyncEmail = Boolean(body.asyncEmail);
     }
 
+    const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
+    const paymentAmount = Number(member.payment_amount) === 1000 ? 1000 : 250;
     const issueIso = member.issued_at || member.created_at;
     let expiryIso = member.expires_at;
     if (!expiryIso) {
       const d = new Date(issueIso);
-      d.setFullYear(d.getFullYear() + 1);
+      d.setFullYear(d.getFullYear() + durationYears);
       expiryIso = d.toISOString();
     }
 
@@ -100,6 +102,7 @@ export async function POST(
         issueDate: issueDateStr,
         expiryDate: expiryDateStr,
         verifyUrl,
+        durationYears,
         photoBytes,
       });
     }
@@ -160,6 +163,8 @@ export async function POST(
               expiryDate: expiryDateStr,
               pdfBuffer: emailPdfBuffer,
               statusUrl,
+              paymentAmount,
+              durationYears,
             });
             sent = true;
           } catch (mailErr) {
@@ -186,6 +191,8 @@ export async function POST(
             expiryDate: expiryDateStr,
             pdfBuffer: Buffer.from(pdfBuffer),
             statusUrl,
+            paymentAmount,
+            durationYears,
           });
           emailSent = true;
         } catch (mailErr) {

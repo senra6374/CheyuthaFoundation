@@ -15,6 +15,8 @@ interface SuccessPageProps {
     name?: string;
     email?: string;
     emailStatus?: string;
+    amount?: string;
+    years?: string;
   }>;
 }
 
@@ -24,6 +26,10 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
   const name = params.name || 'Applicant';
   const email = params.email || '—';
   const emailStatus = params.emailStatus || 'sent';
+  const amount = Number(params.amount) === 1000 ? 1000 : 250;
+  const years = Number(params.years) === 10 || amount === 1000 ? 10 : 1;
+  const formattedAmount = amount.toLocaleString('en-IN');
+  const durationLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
 
   return (
     <>
@@ -33,7 +39,7 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
         <div className="page-card">
           <div className="page-card-header">
             <h1>We&apos;ve Received Your Application</h1>
-            <p>Our team is reviewing your ₹250 payment</p>
+            <p>Our team is reviewing your ₹{formattedAmount} payment</p>
           </div>
 
           <div className="page-card-body">
@@ -64,7 +70,9 @@ export default async function SuccessPage({ searchParams }: SuccessPageProps) {
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Membership Fee / Duration</span>
-                <span className={styles.infoValue}>₹250 / 1 Year</span>
+                <span className={styles.infoValue}>
+                  ₹{formattedAmount} / {durationLabel}
+                </span>
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Payment Status</span>

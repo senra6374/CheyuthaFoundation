@@ -30,6 +30,7 @@ export interface HealthCardProps {
   issueDate: string;
   expiryDate: string;
   verifyUrl: string;
+  durationYears?: number;
   photoUrl?: string | null;
   side?: 'front' | 'back' | 'both';
 }
@@ -100,11 +101,15 @@ export function HealthCard({
   issueDate,
   expiryDate,
   verifyUrl,
+  durationYears = 1,
   photoUrl,
   side = 'both',
 }: HealthCardProps) {
   const showFront = side === 'front' || side === 'both';
   const showBack = side === 'back' || side === 'both';
+  const years = durationYears === 10 ? 10 : 1;
+  const validityUpper = years === 1 ? 'YEAR' : 'YEARS';
+  const validityTitle = years === 1 ? 'Year' : 'Years';
 
   return (
     <div className={styles.cardOuter}>
@@ -128,7 +133,7 @@ export function HealthCard({
                   CHEYUTHA FOUNDATION FOR ORGAN TRANSPLANTS
                 </div>
                 <div className={styles.orgSub}>
-                  OFFICIAL MEMBERSHIP HEALTH CARD &nbsp;•&nbsp; 1 YEAR VALIDITY
+                  OFFICIAL MEMBERSHIP HEALTH CARD &nbsp;•&nbsp; {years} {validityUpper} VALIDITY
                 </div>
               </div>
             </div>
@@ -220,7 +225,7 @@ export function HealthCard({
                       <History size={15} />
                     </div>
                     <div>
-                      <div className={styles.metaLabel}>EXPIRY DATE (1 YEAR)</div>
+                      <div className={styles.metaLabel}>EXPIRY DATE ({years} {validityUpper})</div>
                       <div className={styles.metaValue}>{expiryDate}</div>
                     </div>
                   </div>
@@ -345,7 +350,7 @@ export function HealthCard({
               <div className={styles.footerDivider} />
               <div className={styles.footerTextCol}>
                 <div className={styles.footerTagline} style={{ fontSize: 13.5 }}>
-                  Membership ID: {memberId} &nbsp;|&nbsp; Valid 1 Year ({issueDate} to {expiryDate})
+                  Membership ID: {memberId} &nbsp;|&nbsp; Valid {years} {validityTitle} ({issueDate} to {expiryDate})
                 </div>
                 <div className={styles.footerContactRow}>
                   <span className={styles.contactChip}>

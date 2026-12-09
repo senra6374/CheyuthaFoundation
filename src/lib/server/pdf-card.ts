@@ -11,6 +11,7 @@ export interface MembershipCardPdfInput {
   issueDate: string;
   expiryDate: string;
   verifyUrl: string;
+  durationYears?: number;
   photoBytes?: Uint8Array | null;
 }
 
@@ -185,6 +186,10 @@ export async function generateMembershipCardPdf(
     opacity: 0.35,
   });
 
+  const durationYears = input.durationYears === 10 ? 10 : 1;
+  const validityWordUpper = durationYears === 1 ? 'YEAR' : 'YEARS';
+  const validityWordTitle = durationYears === 1 ? 'Year' : 'Years';
+
   frontPage.drawText('CHEYUTHA FOUNDATION FOR ORGAN TRANSPLANTS', {
     x: cardX + 120,
     y: cardY + cardH - 40,
@@ -192,7 +197,7 @@ export async function generateMembershipCardPdf(
     font: fontBold,
     color: white,
   });
-  frontPage.drawText('OFFICIAL MEMBERSHIP HEALTH CARD  •  1 YEAR VALIDITY', {
+  frontPage.drawText(`OFFICIAL MEMBERSHIP HEALTH CARD  •  ${durationYears} ${validityWordUpper} VALIDITY`, {
     x: cardX + 120,
     y: cardY + cardH - 60,
     size: 10,
@@ -350,7 +355,7 @@ export async function generateMembershipCardPdf(
     borderColor: aquaBorder,
     borderWidth: 0.8,
   });
-  frontPage.drawText('EXPIRY DATE (1 YEAR)', {
+  frontPage.drawText(`EXPIRY DATE (${durationYears} ${validityWordUpper})`, {
     x: infoX + 318,
     y: metaYLabel,
     size: 8.5,
@@ -586,7 +591,7 @@ export async function generateMembershipCardPdf(
   });
 
   backPage.drawText(
-    `Membership ID: ${input.memberId}   |   Valid 1 Year (${input.issueDate} to ${input.expiryDate})`,
+    `Membership ID: ${input.memberId}   |   Valid ${durationYears} ${validityWordTitle} (${input.issueDate} to ${input.expiryDate})`,
     {
       x: cardX + 34,
       y: cardY + 39,

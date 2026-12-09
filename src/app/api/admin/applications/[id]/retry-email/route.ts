@@ -37,6 +37,9 @@ export async function POST(
     const applicationId = member.application_id || member.member_id || id;
     const statusUrl = `${getPublicOrigin(request)}/status?id=${encodeURIComponent(applicationId)}`;
 
+    const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
+    const paymentAmount = Number(member.payment_amount) === 1000 ? 1000 : 250;
+
     if (member.membership_status === 'approved' && member.card_pdf_path) {
       const { data: pdfBlob, error: dlErr } = await supabase.storage
         .from('cards')
@@ -50,7 +53,7 @@ export async function POST(
       let expiryIso = member.expires_at;
       if (!expiryIso && issueIso) {
         const d = new Date(issueIso);
-        d.setFullYear(d.getFullYear() + 1);
+        d.setFullYear(d.getFullYear() + durationYears);
         expiryIso = d.toISOString();
       }
 
@@ -63,6 +66,8 @@ export async function POST(
         expiryDate: formatLongDate(expiryIso),
         pdfBuffer,
         statusUrl,
+        paymentAmount,
+        durationYears,
       });
     } else if (member.payment_status === 'rejected') {
       await sendPaymentRejectedEmail({
@@ -71,6 +76,7 @@ export async function POST(
         applicationId,
         rejectionReason: member.rejection_reason || 'Payment verification failed.',
         resubmitUrl: statusUrl,
+        paymentAmount,
       });
     } else {
       await sendApplicationReceivedEmail({
@@ -78,6 +84,8 @@ export async function POST(
         email: member.email,
         applicationId,
         statusUrl,
+        paymentAmount,
+        durationYears,
       });
     }
 
