@@ -13,6 +13,38 @@ export interface WeeklyReportOptions {
   membershipStatus?: string;
 }
 
+const BORDER_LIGHT = {
+  borderColor: '#CBD5E1',
+  borderStyle: 'thin' as const,
+};
+
+const HEADER_STYLE = {
+  fontWeight: 'bold' as const,
+  textColor: '#FFFFFF',
+  backgroundColor: '#0B4F5C',
+  alignVertical: 'center' as const,
+  borderColor: '#083D47',
+  borderStyle: 'thin' as const,
+};
+
+const SECTION_STYLE = {
+  fontWeight: 'bold' as const,
+  textColor: '#0B4F5C',
+  backgroundColor: '#EBF4F5',
+  alignVertical: 'center' as const,
+  borderColor: '#C6DFE3',
+  borderStyle: 'thin' as const,
+};
+
+const TOTAL_STYLE = {
+  fontWeight: 'bold' as const,
+  textColor: '#0B4F5C',
+  backgroundColor: '#EBF4F5',
+  alignVertical: 'center' as const,
+  borderColor: '#94A3B8',
+  borderStyle: 'thin' as const,
+};
+
 function sanitizeExcelText(value: unknown): string {
   const str = String(value ?? '').trim();
   if (!str) return '';
@@ -61,6 +93,12 @@ function formatShortTitle(value: string | null | undefined, fallback: string): s
   return raw.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
+function statusTextColor(status: string | null | undefined): string {
+  if (status === 'verified' || status === 'approved') return '#16794F';
+  if (status === 'rejected') return '#B91C1C';
+  return '#B45309';
+}
+
 export async function buildWeeklyReportWorkbook(
   members: Member[],
   options: WeeklyReportOptions
@@ -69,10 +107,6 @@ export async function buildWeeklyReportWorkbook(
   let pendingCount = 0;
   let rejectedCount = 0;
 
-  let verifiedCount = 0;
-  let underReviewCount = 0;
-  let paymentRejectedCount = 0;
-
   let plan1YearCount = 0;
   let plan1YearVerifiedCount = 0;
   let plan10YearCount = 0;
@@ -80,6 +114,10 @@ export async function buildWeeklyReportWorkbook(
 
   let verifiedRevenue = 0;
   let pendingRevenue = 0;
+  let rejectedAmount = 0;
+
+  let medicalInfoCount = 0;
+  let supportQueryCount = 0;
 
   const dailyMap = new Map<
     string,
@@ -123,13 +161,18 @@ export async function buildWeeklyReportWorkbook(
     else pendingCount++;
 
     if (m.payment_status === 'verified') {
-      verifiedCount++;
       verifiedRevenue += amount;
     } else if (m.payment_status === 'rejected') {
-      paymentRejectedCount++;
+      rejectedAmount += amount;
     } else {
-      underReviewCount++;
       pendingRevenue += amount;
+    }
+
+    if ((m.hospital_name || '').trim() || (m.doctor_name || '').trim()) {
+      medicalInfoCount++;
+    }
+    if ((m.any_query || '').trim()) {
+      supportQueryCount++;
     }
 
     // Daily aggregation
@@ -177,20 +220,6 @@ export async function buildWeeklyReportWorkbook(
       )}`
     : `All Time up to ${formatReportTimestamp(options.endDate.toISOString())}`;
 
-  const headerStyle = {
-    fontWeight: 'bold' as const,
-    textColor: '#FFFFFF',
-    backgroundColor: '#0B4F5C',
-    alignVertical: 'center' as const,
-  };
-
-  const sectionStyle = {
-    fontWeight: 'bold' as const,
-    textColor: '#0B4F5C',
-    backgroundColor: '#EBF4F5',
-    alignVertical: 'center' as const,
-  };
-
   // =========================================================================
   // SHEET 1: EXECUTIVE SUMMARY
   // =========================================================================
@@ -198,7 +227,14 @@ export async function buildWeeklyReportWorkbook(
     options.paymentStatus || options.membershipStatus
       ? [
           [
-            { value: 'Applied Filters', type: String, fontWeight: 'bold', textColor: '#3E505B' },
+            {
+              value: 'Applied Filters',
+              type: String,
+              fontWeight: 'bold',
+              textColor: '#3E505B',
+              ...BORDER_LIGHT,
+              backgroundColor: '#F8FAFC',
+            },
             {
               value: [
                 options.paymentStatus
@@ -212,6 +248,7 @@ export async function buildWeeklyReportWorkbook(
                 .join(' | '),
               type: String,
               columnSpan: 2,
+              ...BORDER_LIGHT,
             },
             null,
           ],
@@ -221,92 +258,161 @@ export async function buildWeeklyReportWorkbook(
   const summaryData: Row[] = [
     [
       {
-        value: 'Cheyutha Foundation — Weekly Membership & Payment Report',
+        value: 'CHEYUTHA FOUNDATION FOR ORGAN TRANSPLANTS',
         type: String,
         fontWeight: 'bold',
-        fontSize: 14,
-        textColor: '#0B4F5C',
+        fontSize: 13,
+        textColor: '#FFFFFF',
+        backgroundColor: '#0B4F5C',
+        alignVertical: 'center',
+        height: 26,
         columnSpan: 3,
       },
       null,
       null,
     ],
     [
-      { value: 'Report Window', type: String, fontWeight: 'bold', textColor: '#3E505B' },
-      { value: `${options.rangeLabel} (${periodText})`, type: String, columnSpan: 2 },
+      {
+        value: 'Weekly Membership & Payment Verification Report',
+        type: String,
+        fontWeight: 'bold',
+        fontSize: 11,
+        textColor: '#0B4F5C',
+        backgroundColor: '#EBF4F5',
+        alignVertical: 'center',
+        height: 22,
+        columnSpan: 3,
+      },
+      null,
       null,
     ],
     [
-      { value: 'Generated On (IST)', type: String, fontWeight: 'bold', textColor: '#3E505B' },
-      { value: formatReportTimestamp(options.endDate.toISOString()), type: String, columnSpan: 2 },
+      {
+        value: 'Report Period',
+        type: String,
+        fontWeight: 'bold',
+        textColor: '#3E505B',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
+      { value: `${options.rangeLabel} (${periodText})`, type: String, columnSpan: 2, ...BORDER_LIGHT },
+      null,
+    ],
+    [
+      {
+        value: 'Generated On (IST)',
+        type: String,
+        fontWeight: 'bold',
+        textColor: '#3E505B',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
+      {
+        value: formatReportTimestamp(options.endDate.toISOString()),
+        type: String,
+        columnSpan: 2,
+        ...BORDER_LIGHT,
+      },
       null,
     ],
     ...filterRows,
     [null, null, null],
     [
-      { value: 'Metric', type: String, ...headerStyle, height: 24 },
-      { value: 'Count / Amount', type: String, ...headerStyle, align: 'right', height: 24 },
-      { value: 'Breakdown', type: String, ...headerStyle, align: 'right', height: 24 },
+      { value: 'Metric', type: String, ...HEADER_STYLE, height: 24 },
+      { value: 'Count / Amount', type: String, ...HEADER_STYLE, align: 'right', height: 24 },
+      { value: 'Details / Breakdown', type: String, ...HEADER_STYLE, align: 'right', height: 24 },
     ],
     [
-      { value: '1. APPLICATION REVIEW SUMMARY', type: String, ...sectionStyle, columnSpan: 3, height: 22 },
+      { value: '1. APPLICATION REVIEW SUMMARY', type: String, ...SECTION_STYLE, columnSpan: 3, height: 22 },
       null,
       null,
     ],
     [
-      { value: 'Approved Memberships', type: String },
-      { value: approvedCount, type: Number, format: '#,##0', align: 'right', textColor: '#16794F' },
-      { value: 'Payment verified & card issued', type: String, align: 'right' },
+      { value: 'Approved Memberships', type: String, ...BORDER_LIGHT },
+      {
+        value: approvedCount,
+        type: Number,
+        format: '#,##0',
+        align: 'right',
+        fontWeight: 'bold',
+        textColor: '#16794F',
+        ...BORDER_LIGHT,
+      },
+      { value: 'Payment verified & card issued', type: String, align: 'right', textColor: '#56667A', ...BORDER_LIGHT },
     ],
     [
-      { value: 'Pending Approval', type: String },
-      { value: pendingCount, type: Number, format: '#,##0', align: 'right', textColor: '#B45309' },
-      { value: 'Under admin review', type: String, align: 'right' },
+      { value: 'Pending Approval', type: String, backgroundColor: '#F8FAFC', ...BORDER_LIGHT },
+      {
+        value: pendingCount,
+        type: Number,
+        format: '#,##0',
+        align: 'right',
+        fontWeight: 'bold',
+        textColor: '#B45309',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
+      {
+        value: 'Under admin review',
+        type: String,
+        align: 'right',
+        textColor: '#56667A',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
     ],
     [
-      { value: 'Rejected Applications', type: String },
-      { value: rejectedCount, type: Number, format: '#,##0', align: 'right', textColor: '#B91C1C' },
-      { value: 'Payment proof rejected', type: String, align: 'right' },
+      { value: 'Rejected Applications', type: String, ...BORDER_LIGHT },
+      {
+        value: rejectedCount,
+        type: Number,
+        format: '#,##0',
+        align: 'right',
+        fontWeight: 'bold',
+        textColor: '#B91C1C',
+        ...BORDER_LIGHT,
+      },
+      { value: 'Awaiting payment resubmission', type: String, align: 'right', textColor: '#56667A', ...BORDER_LIGHT },
     ],
     [
-      { value: '2. PAYMENTS, PLANS & REVENUE', type: String, ...sectionStyle, columnSpan: 3, height: 22 },
+      { value: '2. PLANS & PAYMENT REVENUE', type: String, ...SECTION_STYLE, columnSpan: 3, height: 22 },
       null,
       null,
     ],
     [
-      { value: 'Payments Verified', type: String },
-      { value: verifiedCount, type: Number, format: '#,##0', align: 'right' },
-      { value: `${plan1YearVerifiedCount} (1Y) | ${plan10YearVerifiedCount} (10Y)`, type: String, align: 'right' },
+      { value: '1-Year Plan Applications (₹250)', type: String, ...BORDER_LIGHT },
+      { value: plan1YearCount, type: Number, format: '#,##0', align: 'right', ...BORDER_LIGHT },
+      { value: `${plan1YearVerifiedCount} verified`, type: String, align: 'right', textColor: '#56667A', ...BORDER_LIGHT },
     ],
     [
-      { value: 'Payments Under Review', type: String },
-      { value: underReviewCount, type: Number, format: '#,##0', align: 'right' },
-      { value: 'Awaiting verification', type: String, align: 'right' },
+      { value: '10-Year Plan Applications (₹1,000)', type: String, backgroundColor: '#F8FAFC', ...BORDER_LIGHT },
+      {
+        value: plan10YearCount,
+        type: Number,
+        format: '#,##0',
+        align: 'right',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
+      {
+        value: `${plan10YearVerifiedCount} verified`,
+        type: String,
+        align: 'right',
+        textColor: '#56667A',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
     ],
     [
-      { value: 'Payments Rejected', type: String },
-      { value: paymentRejectedCount, type: Number, format: '#,##0', align: 'right' },
-      { value: 'Awaiting resubmission', type: String, align: 'right' },
-    ],
-    [
-      { value: '1-Year Plan Applications (₹250)', type: String },
-      { value: plan1YearCount, type: Number, format: '#,##0', align: 'right' },
-      { value: `${plan1YearVerifiedCount} verified`, type: String, align: 'right' },
-    ],
-    [
-      { value: '10-Year Plan Applications (₹1,000)', type: String },
-      { value: plan10YearCount, type: Number, format: '#,##0', align: 'right' },
-      { value: `${plan10YearVerifiedCount} verified`, type: String, align: 'right' },
-    ],
-    [
-      { value: 'Verified Revenue (INR)', type: String, fontWeight: 'bold', textColor: '#16794F' },
+      { value: 'Verified Revenue', type: String, fontWeight: 'bold', textColor: '#16794F', ...BORDER_LIGHT },
       {
         value: verifiedRevenue,
         type: Number,
-        format: '#,##0',
+        format: '₹#,##0',
         fontWeight: 'bold',
         textColor: '#16794F',
         align: 'right',
+        ...BORDER_LIGHT,
       },
       {
         value: `₹${(plan1YearVerifiedCount * 250).toLocaleString('en-IN')} (1Y) + ₹${(
@@ -314,18 +420,70 @@ export async function buildWeeklyReportWorkbook(
         ).toLocaleString('en-IN')} (10Y)`,
         type: String,
         align: 'right',
+        textColor: '#16794F',
+        ...BORDER_LIGHT,
       },
     ],
     [
-      { value: 'Pending Review Amount (INR)', type: String, textColor: '#B45309' },
+      { value: 'Pending Review Amount', type: String, textColor: '#B45309', backgroundColor: '#F8FAFC', ...BORDER_LIGHT },
       {
         value: pendingRevenue,
         type: Number,
-        format: '#,##0',
+        format: '₹#,##0',
         textColor: '#B45309',
         align: 'right',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
       },
-      { value: 'Pending verification', type: String, align: 'right' },
+      {
+        value: 'Pending admin verification',
+        type: String,
+        align: 'right',
+        textColor: '#56667A',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
+    ],
+    [
+      { value: 'Rejected Payment Amount', type: String, textColor: '#B91C1C', ...BORDER_LIGHT },
+      {
+        value: rejectedAmount,
+        type: Number,
+        format: '₹#,##0',
+        textColor: '#B91C1C',
+        align: 'right',
+        ...BORDER_LIGHT,
+      },
+      { value: 'Rejected payment screenshots', type: String, align: 'right', textColor: '#56667A', ...BORDER_LIGHT },
+    ],
+    [
+      { value: '3. CARE & PATIENT SUPPORT', type: String, ...SECTION_STYLE, columnSpan: 3, height: 22 },
+      null,
+      null,
+    ],
+    [
+      { value: 'Hospital / Doctor Details Provided', type: String, ...BORDER_LIGHT },
+      { value: medicalInfoCount, type: Number, format: '#,##0', align: 'right', ...BORDER_LIGHT },
+      { value: 'Applications with hospital or doctor', type: String, align: 'right', textColor: '#56667A', ...BORDER_LIGHT },
+    ],
+    [
+      { value: 'Support / Query Requests', type: String, backgroundColor: '#F8FAFC', ...BORDER_LIGHT },
+      {
+        value: supportQueryCount,
+        type: Number,
+        format: '#,##0',
+        align: 'right',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
+      {
+        value: 'Applicants requesting assistance',
+        type: String,
+        align: 'right',
+        textColor: '#56667A',
+        backgroundColor: '#F8FAFC',
+        ...BORDER_LIGHT,
+      },
     ],
   ];
 
@@ -339,21 +497,62 @@ export async function buildWeeklyReportWorkbook(
     'Rejected',
     '1-Year Plans',
     '10-Year Plans',
-    'Verified Revenue (INR)',
-    'Pending Revenue (INR)',
-  ].map((h) => ({ ...headerStyle, value: h, type: String, height: 24 }));
+    'Verified Revenue (₹)',
+    'Pending Revenue (₹)',
+  ].map((h, i) => ({
+    ...HEADER_STYLE,
+    value: h,
+    type: String,
+    align: i === 0 ? 'left' : 'right',
+    height: 24,
+  }));
 
   const sortedDays = Array.from(dailyMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  const dailyRows: Row[] = sortedDays.map(([dayKey, d]) => [
-    { value: formatIstDateDisplay(dayKey), type: String },
-    { value: d.approved, type: Number, format: '#,##0', align: 'right' },
-    { value: d.pending, type: Number, format: '#,##0', align: 'right' },
-    { value: d.rejected, type: Number, format: '#,##0', align: 'right' },
-    { value: d.plan1y, type: Number, format: '#,##0', align: 'right' },
-    { value: d.plan10y, type: Number, format: '#,##0', align: 'right' },
-    { value: d.verifiedRev, type: Number, format: '#,##0', align: 'right' },
-    { value: d.pendingRev, type: Number, format: '#,##0', align: 'right' },
-  ]);
+  const dailyRows: Row[] =
+    sortedDays.length > 0
+      ? sortedDays.map(([dayKey, d], idx) => {
+          const rowBg = idx % 2 === 1 ? { backgroundColor: '#F8FAFC' } : {};
+          return [
+            { value: formatIstDateDisplay(dayKey), type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: d.approved, type: Number, format: '#,##0', align: 'right', textColor: '#16794F', ...rowBg, ...BORDER_LIGHT },
+            { value: d.pending, type: Number, format: '#,##0', align: 'right', textColor: '#B45309', ...rowBg, ...BORDER_LIGHT },
+            { value: d.rejected, type: Number, format: '#,##0', align: 'right', textColor: '#B91C1C', ...rowBg, ...BORDER_LIGHT },
+            { value: d.plan1y, type: Number, format: '#,##0', align: 'right', ...rowBg, ...BORDER_LIGHT },
+            { value: d.plan10y, type: Number, format: '#,##0', align: 'right', ...rowBg, ...BORDER_LIGHT },
+            { value: d.verifiedRev, type: Number, format: '₹#,##0', align: 'right', fontWeight: 'bold', ...rowBg, ...BORDER_LIGHT },
+            { value: d.pendingRev, type: Number, format: '₹#,##0', align: 'right', ...rowBg, ...BORDER_LIGHT },
+          ];
+        })
+      : [
+          [
+            {
+              value: 'No applications recorded in this period.',
+              type: String,
+              columnSpan: 8,
+              align: 'center',
+              textColor: '#56667A',
+              ...BORDER_LIGHT,
+            },
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        ];
+
+  const dailyTotalsRow: Row = [
+    { value: 'WEEKLY TOTAL', type: String, ...TOTAL_STYLE, height: 22 },
+    { value: approvedCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: pendingCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: rejectedCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: plan1YearCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: plan10YearCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: verifiedRevenue, type: Number, format: '₹#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: pendingRevenue, type: Number, format: '₹#,##0', align: 'right', ...TOTAL_STYLE },
+  ];
 
   // =========================================================================
   // SHEET 3: HOSPITALS & DOCTORS
@@ -364,20 +563,61 @@ export async function buildWeeklyReportWorkbook(
     'Approved',
     'Pending',
     'Rejected',
-    'Verified Revenue (INR)',
-  ].map((h) => ({ ...headerStyle, value: h, type: String, height: 24 }));
+    'Verified Revenue (₹)',
+  ].map((h, i) => ({
+    ...HEADER_STYLE,
+    value: h,
+    type: String,
+    align: i < 2 ? 'left' : 'right',
+    height: 24,
+  }));
 
-  const sortedHd = Array.from(hospitalDoctorMap.values()).sort(
-    (a, b) => b.approved + b.pending + b.rejected - (a.approved + a.pending + a.rejected)
-  );
-  const hdRows: Row[] = sortedHd.map((item) => [
-    { value: item.hospital, type: String },
-    { value: item.doctor, type: String },
-    { value: item.approved, type: Number, format: '#,##0', align: 'right' },
-    { value: item.pending, type: Number, format: '#,##0', align: 'right' },
-    { value: item.rejected, type: Number, format: '#,##0', align: 'right' },
-    { value: item.verifiedRev, type: Number, format: '#,##0', align: 'right' },
-  ]);
+  const sortedHd = Array.from(hospitalDoctorMap.values()).sort((a, b) => {
+    const aUnset = a.hospital === 'Not Specified' && a.doctor === 'Not Specified' ? 1 : 0;
+    const bUnset = b.hospital === 'Not Specified' && b.doctor === 'Not Specified' ? 1 : 0;
+    if (aUnset !== bUnset) return aUnset - bUnset;
+    return b.approved + b.pending + b.rejected - (a.approved + a.pending + a.rejected);
+  });
+
+  const hdRows: Row[] =
+    sortedHd.length > 0
+      ? sortedHd.map((item, idx) => {
+          const rowBg = idx % 2 === 1 ? { backgroundColor: '#F8FAFC' } : {};
+          return [
+            { value: item.hospital, type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: item.doctor, type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: item.approved, type: Number, format: '#,##0', align: 'right', textColor: '#16794F', ...rowBg, ...BORDER_LIGHT },
+            { value: item.pending, type: Number, format: '#,##0', align: 'right', textColor: '#B45309', ...rowBg, ...BORDER_LIGHT },
+            { value: item.rejected, type: Number, format: '#,##0', align: 'right', textColor: '#B91C1C', ...rowBg, ...BORDER_LIGHT },
+            { value: item.verifiedRev, type: Number, format: '₹#,##0', align: 'right', fontWeight: 'bold', ...rowBg, ...BORDER_LIGHT },
+          ];
+        })
+      : [
+          [
+            {
+              value: 'No hospital or doctor records in this period.',
+              type: String,
+              columnSpan: 6,
+              align: 'center',
+              textColor: '#56667A',
+              ...BORDER_LIGHT,
+            },
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        ];
+
+  const hdTotalsRow: Row = [
+    { value: 'TOTAL', type: String, ...TOTAL_STYLE, columnSpan: 2, height: 22 },
+    null,
+    { value: approvedCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: pendingCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: rejectedCount, type: Number, format: '#,##0', align: 'right', ...TOTAL_STYLE },
+    { value: verifiedRevenue, type: Number, format: '₹#,##0', align: 'right', ...TOTAL_STYLE },
+  ];
 
   // =========================================================================
   // SHEET 4: APPLICATIONS LEDGER
@@ -386,7 +626,7 @@ export async function buildWeeklyReportWorkbook(
     '#',
     'Application ID',
     'Member ID',
-    'Full Name',
+    'Applicant Name',
     'Gender',
     'Age',
     'Relation',
@@ -395,62 +635,100 @@ export async function buildWeeklyReportWorkbook(
     'Hospital Name',
     'Doctor Name',
     'Plan',
-    'Fee (INR)',
+    'Fee (₹)',
     'Payment Status',
     'Membership Status',
+    'Verified By',
     'Rejection Reason',
     'Address',
-    'Query / Notes',
+    'Query / Support Needed',
     'Submitted On (IST)',
+    'Reviewed On (IST)',
   ];
 
-  const headerRow: Row = appHeaders.map((h) => ({
+  const headerRow: Row = appHeaders.map((h, i) => ({
     value: h,
     type: String,
-    ...headerStyle,
+    ...HEADER_STYLE,
+    align: i === 0 ? 'center' : i === 12 ? 'right' : 'left',
     height: 26,
   }));
 
-  const bodyRows: Row[] = members.map((m, idx) => {
-    const amount = Number(m.payment_amount) === 1000 ? 1000 : 250;
-    const years = Number(m.membership_duration_years) === 10 ? 10 : 1;
-    const planLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+  const bodyRows: Row[] =
+    members.length > 0
+      ? members.map((m, idx) => {
+          const amount = Number(m.payment_amount) === 1000 ? 1000 : 250;
+          const years = Number(m.membership_duration_years) === 10 ? 10 : 1;
+          const planLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+          const rowBg = idx % 2 === 1 ? { backgroundColor: '#F8FAFC' } : {};
+          const reviewedIso = m.approved_at || m.rejected_at || m.verified_at;
 
-    return [
-      { value: idx + 1, type: Number, format: '0', align: 'center' as const },
-      { value: m.application_id || '—', type: String },
-      { value: m.member_id || '—', type: String },
-      { value: sanitizeExcelText(m.full_name) || '—', type: String },
-      { value: m.gender || '—', type: String },
-      typeof m.age === 'number' && Number.isFinite(m.age)
-        ? { value: m.age, type: Number, format: '0' }
-        : { value: '—', type: String },
-      { value: m.relation || '—', type: String },
-      { value: m.mobile_number || '—', type: String },
-      { value: m.email || '—', type: String },
-      { value: sanitizeExcelText(m.hospital_name) || '—', type: String },
-      { value: sanitizeExcelText(m.doctor_name) || '—', type: String },
-      { value: planLabel, type: String },
-      { value: amount, type: Number, format: '#,##0', align: 'right' as const },
-      { value: formatShortTitle(m.payment_status, 'under_review'), type: String },
-      { value: formatShortTitle(m.membership_status, 'pending_approval'), type: String },
-      { value: sanitizeExcelText(m.rejection_reason) || '—', type: String, wrap: true },
-      { value: sanitizeExcelText(m.address) || '—', type: String, wrap: true },
-      { value: sanitizeExcelText(m.any_query) || '—', type: String, wrap: true },
-      { value: formatReportTimestamp(m.created_at), type: String },
-    ];
-  });
+          return [
+            { value: idx + 1, type: Number, format: '0', align: 'center', ...rowBg, ...BORDER_LIGHT },
+            { value: m.application_id || '—', type: String, fontWeight: 'bold', textColor: '#0B4F5C', ...rowBg, ...BORDER_LIGHT },
+            { value: m.member_id || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: sanitizeExcelText(m.full_name) || '—', type: String, fontWeight: 'bold', ...rowBg, ...BORDER_LIGHT },
+            { value: m.gender || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            typeof m.age === 'number' && Number.isFinite(m.age)
+              ? { value: m.age, type: Number, format: '0', align: 'center', ...rowBg, ...BORDER_LIGHT }
+              : { value: '—', type: String, align: 'center', ...rowBg, ...BORDER_LIGHT },
+            { value: m.relation || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: m.mobile_number || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: m.email || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: sanitizeExcelText(m.hospital_name) || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: sanitizeExcelText(m.doctor_name) || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: planLabel, type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: amount, type: Number, format: '₹#,##0', align: 'right', ...rowBg, ...BORDER_LIGHT },
+            {
+              value: formatShortTitle(m.payment_status, 'under_review'),
+              type: String,
+              fontWeight: 'bold',
+              textColor: statusTextColor(m.payment_status),
+              ...rowBg,
+              ...BORDER_LIGHT,
+            },
+            {
+              value: formatShortTitle(m.membership_status, 'pending_approval'),
+              type: String,
+              fontWeight: 'bold',
+              textColor: statusTextColor(m.membership_status),
+              ...rowBg,
+              ...BORDER_LIGHT,
+            },
+            { value: sanitizeExcelText(m.verified_by) || '—', type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: sanitizeExcelText(m.rejection_reason) || '—', type: String, wrap: true, ...rowBg, ...BORDER_LIGHT },
+            { value: sanitizeExcelText(m.address) || '—', type: String, wrap: true, ...rowBg, ...BORDER_LIGHT },
+            { value: sanitizeExcelText(m.any_query) || '—', type: String, wrap: true, ...rowBg, ...BORDER_LIGHT },
+            { value: formatReportTimestamp(m.created_at), type: String, ...rowBg, ...BORDER_LIGHT },
+            { value: formatReportTimestamp(reviewedIso), type: String, ...rowBg, ...BORDER_LIGHT },
+          ];
+        })
+      : [
+          [
+            {
+              value: 'No applications found for the selected report period.',
+              type: String,
+              columnSpan: appHeaders.length,
+              align: 'center',
+              textColor: '#56667A',
+              ...BORDER_LIGHT,
+            },
+            ...Array.from({ length: appHeaders.length - 1 }, () => null),
+          ],
+        ];
 
   const sheets: Sheet<FileContent>[] = [
     {
       sheet: 'Executive Summary',
       data: summaryData,
-      columns: [{ width: 38 }, { width: 22 }, { width: 34 }],
+      orientation: 'landscape',
+      columns: [{ width: 38 }, { width: 22 }, { width: 36 }],
     },
     {
       sheet: 'Daily Breakdown',
-      data: [dailyHeader, ...dailyRows],
+      data: [dailyHeader, ...dailyRows, dailyTotalsRow],
       stickyRowsCount: 1,
+      orientation: 'landscape',
       columns: [
         { width: 16 },
         { width: 12 },
@@ -464,10 +742,11 @@ export async function buildWeeklyReportWorkbook(
     },
     {
       sheet: 'Hospitals & Doctors',
-      data: [hdHeader, ...hdRows],
+      data: [hdHeader, ...hdRows, hdTotalsRow],
       stickyRowsCount: 1,
+      orientation: 'landscape',
       columns: [
-        { width: 26 },
+        { width: 28 },
         { width: 24 },
         { width: 12 },
         { width: 12 },
@@ -479,6 +758,7 @@ export async function buildWeeklyReportWorkbook(
       sheet: 'Applications',
       data: [headerRow, ...bodyRows],
       stickyRowsCount: 1,
+      orientation: 'landscape',
       columns: [
         { width: 6 },
         { width: 16 },
@@ -489,15 +769,17 @@ export async function buildWeeklyReportWorkbook(
         { width: 12 },
         { width: 15 },
         { width: 28 },
-        { width: 22 },
+        { width: 24 },
         { width: 22 },
         { width: 12 },
         { width: 12 },
         { width: 16 },
         { width: 18 },
+        { width: 24 },
         { width: 26 },
         { width: 34 },
         { width: 28 },
+        { width: 22 },
         { width: 22 },
       ],
     },

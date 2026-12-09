@@ -5,8 +5,10 @@ import { useSearchParams } from 'next/navigation';
 import { Search, Check, Clock, XCircle, Download, Upload } from 'lucide-react';
 import { compressImage } from '@/lib/utils/compress-image';
 import { uploadPaymentScreenshot } from '@/lib/utils/upload-files';
-import { formatDate } from '@/lib/utils/format';
+import { formatDate, formatLongDate } from '@/lib/utils/format';
+import { getMembershipStateSummary } from '@/lib/renewal';
 import type { Member } from '@/types/member';
+import { MembershipRenewalBox } from './MembershipRenewalBox';
 import styles from './StatusTracker.module.css';
 
 const ALLOWED_PAYMENT_TYPES = [
@@ -192,6 +194,7 @@ export function StatusTracker() {
   const formattedAmount = paymentAmount.toLocaleString('en-IN');
   const durationYears = Number(member?.membership_duration_years) === 10 ? 10 : 1;
   const durationLower = `${durationYears} ${durationYears === 1 ? 'year' : 'years'}`;
+  const stateInfo = member ? getMembershipStateSummary(member) : null;
 
   return (
     <div className={styles.splitLayout}>
@@ -261,7 +264,42 @@ export function StatusTracker() {
                 {member.member_id || 'Assigned upon approval'}
               </span>
             </div>
+            {isApproved && stateInfo && (
+              <>
+                <div className={styles.summaryItem}>
+                  <span className={styles.summaryLabel}>Card Status</span>
+                  <span
+                    className={styles.summaryValue}
+                    style={{
+                      color:
+                        stateInfo.state === 'active'
+                          ? 'var(--status-success)'
+                          : stateInfo.state === 'inactive'
+                          ? 'var(--status-danger)'
+                          : 'var(--status-warning)',
+                    }}
+                  >
+                    {stateInfo.label}
+                  </span>
+                </div>
+                <div className={styles.summaryItem}>
+                  <span className={styles.summaryLabel}>Valid Until</span>
+                  <span className={styles.summaryValue}>
+                    {formatLongDate(member.expires_at)} ({durationLower})
+                    {member.renewal_count ? ` • Renewed ${member.renewal_count}×` : ''}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
+
+          {isApproved && member.member_id && (
+            <MembershipRenewalBox
+              key={`${member.id}-${member.renewal_status || 'none'}-${member.renewal_count || 0}`}
+              member={member}
+              onRenewalSubmitted={lookupApplication}
+            />
+          )}
 
           {isRejected && (
             <div className={styles.rejectionBox}>

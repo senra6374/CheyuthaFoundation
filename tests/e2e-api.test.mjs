@@ -331,6 +331,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
       ['DELETE', '/api/admin/applications/123'],
       ['POST', '/api/admin/applications/123/approve'],
       ['POST', '/api/admin/applications/123/reject'],
+      ['POST', '/api/admin/applications/123/renew'],
       ['POST', '/api/admin/applications/123/regenerate-card'],
       ['POST', '/api/admin/applications/123/retry-email'],
       ['POST', '/api/admin/files/signed-url'],
@@ -612,6 +613,107 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyJson.member.card_status, 'Active');
     assert.equal(verifyJson.member.email, undefined);
+
+    // Renewal workflow: bad member -> 404, upload + submit -> 200, duplicate -> 409, reject -> resubmit -> deactivate -> admin renew -> verify Active
+    assert.equal(
+      (
+        await fetch(`${appUrl}/api/applications/renew`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: 'CF269999',
+            plan: '1_year',
+            paymentScreenshotPath: 'CF269999-renew-1/payment.jpg',
+          }),
+        })
+      ).status,
+      404
+    );
+
+    const renewPath1 = `${assignedMemberId}-renew-1/payment.jpg`;
+    const renewFd1 = new FormData();
+    renewFd1.append('bucket', 'payment-screenshots');
+    renewFd1.append('path', renewPath1);
+    renewFd1.append('file', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
+    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: renewFd1 })).status, 200);
+
+    const submitRenew1 = await fetch(`${appUrl}/api/applications/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: assignedMemberId,
+        plan: '1_year',
+        paymentScreenshotPath: renewPath1,
+      }),
+    });
+    assert.equal(submitRenew1.status, 200);
+
+    // Duplicate while pending -> 409
+    assert.equal(
+      (
+        await fetch(`${appUrl}/api/applications/renew`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: assignedMemberId,
+            plan: '1_year',
+            paymentScreenshotPath: renewPath1,
+          }),
+        })
+      ).status,
+      409
+    );
+
+    // Admin rejects renewal screenshot -> preserves existing active member_id & marks renewal_status rejected
+    const rejectRenewRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'reject', rejectionReason: 'Renewal UTR unclear' }),
+    });
+    assert.equal(rejectRenewRes.status, 200);
+    assert.equal(dbRows.find((r) => r.id === memberDbId).renewal_status, 'rejected');
+
+    // Member uploads new renewal screenshot
+    const renewPath2 = `${assignedMemberId}-renew-2/payment.jpg`;
+    const renewFd2 = new FormData();
+    renewFd2.append('bucket', 'payment-screenshots');
+    renewFd2.append('path', renewPath2);
+    renewFd2.append('file', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
+    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: renewFd2 })).status, 200);
+
+    assert.equal(
+      (
+        await fetch(`${appUrl}/api/applications/renew`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: assignedMemberId,
+            plan: '1_year',
+            paymentScreenshotPath: renewPath2,
+          }),
+        })
+      ).status,
+      200
+    );
+
+    // Simulate member marked inactive before admin approves renewal -> verify Revoked -> admin approves renewal -> reactivates to Active
+    dbRows.find((r) => r.id === memberDbId).status = 'inactive';
+    const revokedCheck = await (await fetch(`${appUrl}/api/public/verify?id=${assignedMemberId}`)).json();
+    assert.equal(revokedCheck.member.card_status, 'Revoked');
+
+    const approveRenewRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'approve', plan: '1_year' }),
+    });
+    const approveRenewJson = await approveRenewRes.json();
+    assert.equal(approveRenewRes.status, 200, JSON.stringify(approveRenewJson));
+    assert.equal(approveRenewJson.renewalCount, 1);
+    assert.equal(approveRenewJson.durationYears, 1);
+    assert.equal(approveRenewJson.paymentAmount, 250);
+
+    const reactivatedCheck = await (await fetch(`${appUrl}/api/public/verify?id=${assignedMemberId}`)).json();
+    assert.equal(reactivatedCheck.member.card_status, 'Active');
 
     // Delete & logout
     assert.equal(

@@ -10,27 +10,33 @@ const VALID_RANGES = new Set(['7d', 'week', '30d', 'all']);
 const VALID_PAYMENT_STATUSES = new Set(['under_review', 'verified', 'rejected']);
 const VALID_MEMBERSHIP_STATUSES = new Set(['pending_approval', 'approved', 'rejected']);
 
+function getIstMidnightDaysAgo(now: Date, daysAgo: number): Date {
+  const istNowStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD
+  const istMidnight = new Date(`${istNowStr}T00:00:00+05:30`);
+  istMidnight.setUTCDate(istMidnight.getUTCDate() - daysAgo);
+  return istMidnight;
+}
+
 function resolveDateRange(range: string, now: Date): { startDate: Date | null; label: string } {
   if (range === 'all') {
     return { startDate: null, label: 'All Applications' };
   }
   if (range === '30d') {
     return {
-      startDate: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
+      startDate: getIstMidnightDaysAgo(now, 29),
       label: 'Last 30 Days',
     };
   }
   if (range === 'week') {
-    // Start of current week (Monday 00:00:00 UTC/local IST boundary)
-    const start = new Date(now);
-    const day = start.getDay(); // 0=Sun .. 6=Sat
-    const diffToMon = day === 0 ? 6 : day - 1;
-    start.setDate(start.getDate() - diffToMon);
-    start.setHours(0, 0, 0, 0);
-    return { startDate: start, label: 'This Week (Mon–Today)' };
+    const istDateStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const istMidnight = new Date(`${istDateStr}T00:00:00+05:30`);
+    const istWeekday = new Date(istMidnight.getTime() + 5.5 * 60 * 60 * 1000).getUTCDay(); // 0=Sun..6=Sat
+    const diffToMon = istWeekday === 0 ? 6 : istWeekday - 1;
+    istMidnight.setUTCDate(istMidnight.getUTCDate() - diffToMon);
+    return { startDate: istMidnight, label: 'This Week (Mon–Today)' };
   }
   return {
-    startDate: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000),
+    startDate: getIstMidnightDaysAgo(now, 6),
     label: 'Last 7 Days (Weekly)',
   };
 }

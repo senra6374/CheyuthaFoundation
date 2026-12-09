@@ -5,7 +5,8 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, RefreshCw, FileSpreadsheet } from 'lucide-react';
-import { CONFIG } from '@/lib/config';
+import { CONFIG, type MembershipPlanId } from '@/lib/config';
+import { getMembershipStateSummary } from '@/lib/renewal';
 import { formatLongDate } from '@/lib/utils/format';
 import { clearStoredAdminSession, getValidAdminToken, logoutAdmin } from '@/lib/admin-auth';
 import type { Member, MemberUpdate } from '@/types/member';
@@ -60,6 +61,16 @@ const DATE_FILTER_OPTIONS: SelectOption[] = [
   { value: 'custom', label: 'Custom Date' },
 ];
 
+const CARD_STATE_OPTIONS: SelectOption[] = [
+  { value: '', label: 'All Card States' },
+  { value: 'active', label: 'Active Membership' },
+  { value: 'inactive', label: 'Inactive Membership' },
+  { value: 'expiring_soon', label: 'Expiring Soon (≤60d)' },
+  { value: 'expired', label: 'Expired Membership' },
+  { value: 'renewal_pending', label: 'Renewal Pending Review' },
+  { value: 'renewal_rejected', label: 'Renewal Rejected' },
+];
+
 export function AdminDashboard() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
@@ -69,6 +80,7 @@ export function AdminDashboard() {
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
   const [membershipFilter, setMembershipFilter] = useState('');
+  const [cardStateFilter, setCardStateFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [customDate, setCustomDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -229,6 +241,21 @@ export function AdminDashboard() {
         (m.email || '').toLowerCase().includes(q);
 
       if (!matchesSearch) return false;
+
+      if (cardStateFilter) {
+        if (cardStateFilter === 'renewal_pending') {
+          if (m.renewal_status !== 'pending_review') return false;
+        } else if (cardStateFilter === 'renewal_rejected') {
+          if (m.renewal_status !== 'rejected') return false;
+        } else {
+          const summary = getMembershipStateSummary(m, now);
+          if (cardStateFilter === 'active' && summary.state !== 'active') return false;
+          if (cardStateFilter === 'inactive' && summary.state !== 'inactive') return false;
+          if (cardStateFilter === 'expired' && summary.state !== 'expired') return false;
+          if (cardStateFilter === 'expiring_soon' && summary.state !== 'expiring_soon') return false;
+        }
+      }
+
       if (!dateFilter) return true;
       if (!m.created_at) return false;
 
@@ -260,7 +287,7 @@ export function AdminDashboard() {
       }
       return true;
     });
-  }, [members, searchQuery, dateFilter, customDate]);
+  }, [members, searchQuery, cardStateFilter, dateFilter, customDate]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -365,6 +392,92 @@ export function AdminDashboard() {
     }
   };
 
+  const issueCardPdfInBackground = useCallback(
+    (params: {
+      rowId: string;
+      fullName: string;
+      age: number | string | null;
+      gender: string;
+      memberId: string;
+      issuedAt: string;
+      expiresAt: string;
+      durationYears: number;
+      photoUrl: string | null;
+      isRenewal?: boolean;
+    }) => {
+      pendingCardJobsRef.current += 1;
+      void (async () => {
+        try {
+          const { renderHealthCardPdfBlob } = await import('@/lib/utils/render-card-pdf');
+          const pdfBlob = await renderHealthCardPdfBlob({
+            fullName: params.fullName,
+            memberId: params.memberId,
+            age: params.age ?? '—',
+            gender: params.gender || '—',
+            issueDate: formatLongDate(params.issuedAt),
+            expiryDate: formatLongDate(params.expiresAt),
+            verifyUrl: `${window.location.origin}/verify?id=${encodeURIComponent(params.memberId)}`,
+            durationYears: params.durationYears === 10 ? 10 : 1,
+            photoUrl: params.photoUrl,
+          });
+
+          const fd = new FormData();
+          fd.append('pdfFile', new File([pdfBlob], 'card.pdf', { type: 'application/pdf' }));
+          fd.append('sendEmail', 'true');
+          fd.append('asyncEmail', 'true');
+          if (params.isRenewal) fd.append('isRenewal', 'true');
+
+          const freshToken = await getFreshToken();
+          const regenRes = await fetch(`/api/admin/applications/${params.rowId}/regenerate-card`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${freshToken}`,
+            },
+            body: fd,
+          });
+          const regenPayload = (await regenRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            cardPdfPath?: string;
+            emailSent?: boolean;
+            emailQueued?: boolean;
+            error?: string;
+          };
+          if (!regenRes.ok || !regenPayload.ok) {
+            throw new Error(regenPayload.error || 'Card PDF generation failed');
+          }
+
+          const emailOk = Boolean(regenPayload.emailSent || regenPayload.emailQueued);
+          const cardPdfPath = regenPayload.cardPdfPath || `${params.memberId}/card.pdf`;
+
+          setMembers((prev) =>
+            prev.map((m) =>
+              m.id === params.rowId
+                ? {
+                    ...m,
+                    card_pdf_path: cardPdfPath,
+                    email_status: emailOk ? 'sent' : 'failed',
+                  }
+                : m
+            )
+          );
+          const actionLabel = params.isRenewal ? 'Renewed card PDF' : 'Card PDF';
+          showToast(
+            emailOk
+              ? `${actionLabel} issued & email sent for ${params.memberId}!`
+              : `${actionLabel} saved for ${params.memberId}, but email failed — use Retry Email.`,
+            emailOk ? 'success' : 'error'
+          );
+        } catch (bgErr) {
+          const msg = bgErr instanceof Error ? bgErr.message : String(bgErr);
+          showToast(`Saved (${params.memberId}), but PDF issue failed: ${msg}`, 'error');
+        } finally {
+          pendingCardJobsRef.current = Math.max(0, pendingCardJobsRef.current - 1);
+        }
+      })();
+    },
+    [getFreshToken, showToast]
+  );
+
   const handleApproveApplication = async (member: Member, cachedPhotoUrl?: string | null) => {
     try {
       const token = await getFreshToken();
@@ -412,78 +525,17 @@ export function AdminDashboard() {
 
       if (!payload.alreadyApproved && assignedMemberId && payload.issuedAt && payload.expiresAt) {
         showToast(`Approved (${assignedMemberId})! Issuing Card PDF & email…`, 'success');
-        const photoUrl = cachedPhotoUrl ?? payload.photoUrl ?? null;
-        const issuedAt = payload.issuedAt;
-        const expiresAt = payload.expiresAt;
-
-        pendingCardJobsRef.current += 1;
-        void (async () => {
-          try {
-            const { renderHealthCardPdfBlob } = await import('@/lib/utils/render-card-pdf');
-            const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
-            const pdfBlob = await renderHealthCardPdfBlob({
-              fullName: member.full_name,
-              memberId: assignedMemberId,
-              age: member.age ?? '—',
-              gender: member.gender || '—',
-              issueDate: formatLongDate(issuedAt),
-              expiryDate: formatLongDate(expiresAt),
-              verifyUrl: `${window.location.origin}/verify?id=${encodeURIComponent(assignedMemberId)}`,
-              durationYears,
-              photoUrl,
-            });
-
-            const fd = new FormData();
-            fd.append('pdfFile', new File([pdfBlob], 'card.pdf', { type: 'application/pdf' }));
-            fd.append('sendEmail', 'true');
-            fd.append('asyncEmail', 'true');
-
-            const freshToken = await getFreshToken();
-            const regenRes = await fetch(`/api/admin/applications/${member.id}/regenerate-card`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${freshToken}`,
-              },
-              body: fd,
-            });
-            const regenPayload = (await regenRes.json().catch(() => ({}))) as {
-              ok?: boolean;
-              cardPdfPath?: string;
-              emailSent?: boolean;
-              emailQueued?: boolean;
-              error?: string;
-            };
-            if (!regenRes.ok || !regenPayload.ok) {
-              throw new Error(regenPayload.error || 'Card PDF generation failed');
-            }
-
-            const emailOk = Boolean(regenPayload.emailSent || regenPayload.emailQueued);
-            const cardPdfPath = regenPayload.cardPdfPath || `${assignedMemberId}/card.pdf`;
-
-            setMembers((prev) =>
-              prev.map((m) =>
-                m.id === member.id
-                  ? {
-                      ...m,
-                      card_pdf_path: cardPdfPath,
-                      email_status: emailOk ? 'sent' : 'failed',
-                    }
-                  : m
-              )
-            );
-            showToast(
-              emailOk
-                ? `Card PDF issued & email sent for ${assignedMemberId}!`
-                : `Card PDF saved for ${assignedMemberId}, but email failed — use Retry Email.`,
-              emailOk ? 'success' : 'error'
-            );
-          } catch (bgErr) {
-            const msg = bgErr instanceof Error ? bgErr.message : String(bgErr);
-            showToast(`Approved (${assignedMemberId}), but PDF issue failed: ${msg}`, 'error');
-          } finally {
-            pendingCardJobsRef.current = Math.max(0, pendingCardJobsRef.current - 1);
-          }
-        })();
+        issueCardPdfInBackground({
+          rowId: member.id,
+          fullName: member.full_name,
+          age: member.age ?? '—',
+          gender: member.gender || '—',
+          memberId: assignedMemberId,
+          issuedAt: payload.issuedAt,
+          expiresAt: payload.expiresAt,
+          durationYears: Number(member.membership_duration_years) === 10 ? 10 : 1,
+          photoUrl: cachedPhotoUrl ?? payload.photoUrl ?? null,
+        });
       } else {
         showToast(
           payload.emailSent
@@ -495,6 +547,120 @@ export function AdminDashboard() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       showToast('Approval failed: ' + msg, 'error');
+    }
+  };
+
+  const handleApproveRenewal = async (
+    member: Member,
+    planId: MembershipPlanId,
+    cachedPhotoUrl?: string | null
+  ) => {
+    try {
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}/renew`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'approve',
+          plan: planId,
+          deferPdf: true,
+          skipPhotoUrl: Boolean(cachedPhotoUrl),
+        }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        memberId?: string;
+        issuedAt?: string;
+        expiresAt?: string;
+        durationYears?: number;
+        paymentAmount?: number;
+        renewalCount?: number;
+        photoUrl?: string | null;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.memberId || !payload.issuedAt || !payload.expiresAt) {
+        throw new Error(payload.error || 'Renewal approval failed');
+      }
+
+      const years = payload.durationYears === 10 ? 10 : 1;
+      const amount = payload.paymentAmount === 1000 ? 1000 : 250;
+
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === member.id
+            ? {
+                ...m,
+                status: 'active',
+                membership_status: 'approved',
+                payment_status: 'verified',
+                membership_duration_years: years,
+                payment_amount: amount,
+                issued_at: payload.issuedAt!,
+                expires_at: payload.expiresAt!,
+                last_renewed_at: payload.issuedAt!,
+                renewal_count: payload.renewalCount ?? (m.renewal_count || 0) + 1,
+                renewal_status: 'none',
+                renewal_plan_years: null,
+                renewal_amount: null,
+                renewal_rejection_reason: null,
+              }
+            : m
+        )
+      );
+      setReviewingMember(null);
+      showToast(`Renewed (${payload.memberId})! Generating updated Card PDF & email…`, 'success');
+
+      issueCardPdfInBackground({
+        rowId: member.id,
+        fullName: member.full_name,
+        age: member.age ?? '—',
+        gender: member.gender || '—',
+        memberId: payload.memberId,
+        issuedAt: payload.issuedAt,
+        expiresAt: payload.expiresAt,
+        durationYears: years,
+        photoUrl: cachedPhotoUrl ?? payload.photoUrl ?? null,
+        isRenewal: true,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Renewal failed: ' + msg, 'error');
+    }
+  };
+
+  const handleRejectRenewal = async (member: Member, reason: string) => {
+    try {
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}/renew`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'reject', rejectionReason: reason }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        emailSent?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Renewal rejection failed');
+      }
+      setReviewingMember(null);
+      showToast(
+        payload.emailSent
+          ? 'Renewal payment rejected & member notified via email.'
+          : 'Renewal payment rejected.',
+        'success'
+      );
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Renewal rejection failed: ' + msg, 'error');
     }
   };
 
@@ -706,6 +872,19 @@ export function AdminDashboard() {
 
           <div className={styles.filterDropdown}>
             <CustomSelect
+              id="cardStateFilter"
+              value={cardStateFilter}
+              options={CARD_STATE_OPTIONS}
+              placeholder="All Card States"
+              onChange={(val) => {
+                setCardStateFilter(val);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <div className={styles.filterDropdown}>
+            <CustomSelect
               id="dateFilter"
               value={dateFilter}
               options={DATE_FILTER_OPTIONS}
@@ -775,6 +954,8 @@ export function AdminDashboard() {
           onApprove={handleApproveApplication}
           onReject={handleRejectApplication}
           onRetryEmail={handleRetryEmail}
+          onRenewApprove={handleApproveRenewal}
+          onRenewReject={handleRejectRenewal}
         />
       )}
 

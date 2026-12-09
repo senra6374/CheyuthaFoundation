@@ -43,6 +43,7 @@ before(async () => {
   await loadTsModule('src/lib/validators/registration.ts');
   await loadTsModule('src/lib/server/rate-limit.ts');
   await loadTsModule('src/lib/server/pdf-card.ts');
+  await loadTsModule('src/lib/renewal.ts');
   await loadTsModule('src/lib/server/mailer.ts');
   await loadTsModule('src/lib/server/excel-report.ts');
 });
@@ -260,6 +261,7 @@ describe('weekly Excel report generator', () => {
     assert.ok(allXml.includes('APP26-XLS001'));
     assert.ok(allXml.includes('NIMS'));
     assert.ok(allXml.includes('Dr. Rao'));
+    assert.ok(allXml.includes('admin@cheyuthafoundation.org'));
     assert.equal(allXml.includes('Active Cards'), false);
     assert.equal(allXml.includes('Total Applications'), false);
     assert.equal(allXml.includes('Expires On'), false);
@@ -271,5 +273,56 @@ describe('weekly Excel report generator', () => {
     });
     assert.equal(emptyBuf[0], 0x50);
     assert.equal(emptyBuf[1], 0x4b);
+    const emptyXml = Object.values(unzipSync(new Uint8Array(emptyBuf)))
+      .map((v) => strFromU8(v))
+      .join('\n');
+    assert.ok(emptyXml.includes('No applications recorded in this period.'));
+  });
+});
+
+describe('membership renewal state and date calculation', () => {
+  it('detects active, expiring_soon, expired, and inactive states and computes extended/fresh renewal dates', async () => {
+    const { getMembershipStateSummary, calculateRenewalDates } = await loadTsModule('src/lib/renewal.ts');
+    const now = new Date('2026-12-09T12:00:00.000Z');
+
+    const activeFuture = {
+      member_id: 'CF260001',
+      membership_status: 'approved',
+      payment_status: 'verified',
+      status: 'active',
+      membership_duration_years: 1,
+      issued_at: '2026-01-01T00:00:00.000Z',
+      expires_at: '2027-06-01T00:00:00.000Z',
+    };
+    assert.equal(getMembershipStateSummary(activeFuture, now).state, 'active');
+    const extDates = calculateRenewalDates(activeFuture, 1, now);
+    assert.equal(extDates.extendedFromExisting, true);
+    assert.equal(extDates.expiresAt.slice(0, 10), '2028-06-01');
+
+    const expiringSoon = {
+      ...activeFuture,
+      expires_at: '2027-01-10T00:00:00.000Z',
+    };
+    const expSummary = getMembershipStateSummary(expiringSoon, now);
+    assert.equal(expSummary.state, 'expiring_soon');
+    assert.equal(expSummary.recommendRenewal, true);
+
+    const expiredMember = {
+      ...activeFuture,
+      expires_at: '2026-10-01T00:00:00.000Z',
+    };
+    assert.equal(getMembershipStateSummary(expiredMember, now).state, 'expired');
+    const freshFromExpired = calculateRenewalDates(expiredMember, 10, now);
+    assert.equal(freshFromExpired.extendedFromExisting, false);
+    assert.equal(freshFromExpired.expiresAt.slice(0, 10), '2036-12-09');
+
+    const inactiveMember = {
+      ...activeFuture,
+      status: 'inactive',
+    };
+    assert.equal(getMembershipStateSummary(inactiveMember, now).state, 'inactive');
+    const freshFromInactive = calculateRenewalDates(inactiveMember, 1, now);
+    assert.equal(freshFromInactive.extendedFromExisting, false);
+    assert.equal(freshFromInactive.expiresAt.slice(0, 10), '2027-12-09');
   });
 });

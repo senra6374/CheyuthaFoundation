@@ -12,9 +12,11 @@ import {
   ReceiptText,
   Image as ImageIcon,
   FileText,
+  RefreshCw,
 } from 'lucide-react';
 import type { Member } from '@/types/member';
 import { CONFIG } from '@/lib/config';
+import { getMembershipStateSummary, resolveEffectiveExpiryIso } from '@/lib/renewal';
 import { formatDate } from '@/lib/utils/format';
 import styles from './AdminDashboard.module.css';
 
@@ -52,6 +54,23 @@ function getMembershipBadge(status: string | undefined) {
     return { cls: styles.statusInactive, label: 'Rejected', Icon: XCircle };
   }
   return { cls: styles.statusNeutral, label: 'Pending', Icon: Clock };
+}
+
+function getCardStateMeta(member: Member): { label: string; color: string } | null {
+  if (member.membership_status !== 'approved') return null;
+  const summary = getMembershipStateSummary(member);
+  const expIso = resolveEffectiveExpiryIso(member);
+  const expShort = expIso ? formatDate(expIso) : '';
+  if (summary.state === 'inactive') {
+    return { label: 'Inactive', color: 'var(--status-danger)' };
+  }
+  if (summary.state === 'expired') {
+    return { label: `Expired${expShort ? ` (${expShort})` : ''}`, color: 'var(--status-warning)' };
+  }
+  if (summary.state === 'expiring_soon') {
+    return { label: `Expiring (${expShort})`, color: 'var(--status-warning)' };
+  }
+  return { label: `Active${expShort ? ` • Exp ${expShort}` : ''}`, color: 'var(--status-success)' };
 }
 
 export const MembersTable = memo(function MembersTable({
@@ -126,6 +145,9 @@ export const MembersTable = memo(function MembersTable({
                 const amount = (m.payment_amount || 250).toLocaleString('en-IN');
                 const years = Number(m.membership_duration_years) === 10 ? 10 : 1;
                 const planLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+                const cardMeta = getCardStateMeta(m);
+                const isRenewalPending = m.renewal_status === 'pending_review';
+                const isRenewalRejected = m.renewal_status === 'rejected';
 
                 return (
                 <tr key={m.id}>
@@ -162,7 +184,29 @@ export const MembersTable = memo(function MembersTable({
                         <MemIcon size={12} aria-hidden="true" />
                         <span>{memBadge.label}</span>
                       </span>
-                      <span className={styles.statusSub}>{planLabel}</span>
+                      <span className={styles.statusSub}>
+                        {planLabel}
+                        {cardMeta ? (
+                          <>
+                            {' • '}
+                            <span style={{ color: cardMeta.color, fontWeight: 700 }}>
+                              {cardMeta.label}
+                            </span>
+                          </>
+                        ) : null}
+                      </span>
+                      {isRenewalPending && (
+                        <span className={`${styles.statusBadge} ${styles.statusPending}`}>
+                          <RefreshCw size={11} aria-hidden="true" />
+                          <span>Renewal Req</span>
+                        </span>
+                      )}
+                      {isRenewalRejected && (
+                        <span className={`${styles.statusBadge} ${styles.statusInactive}`}>
+                          <XCircle size={11} aria-hidden="true" />
+                          <span>Renewal Rejected</span>
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td>
@@ -181,7 +225,17 @@ export const MembersTable = memo(function MembersTable({
                         <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>
                       )}
 
-                      {m.selfie_path && (
+                      {m.renewal_payment_path && (
+                  <button
+                    type="button"
+                    className={`${styles.fileBtn} ${styles.fileProof}`}
+                    onClick={() => onReview(m)}
+                  >
+                    <RefreshCw size={12} aria-hidden="true" />
+                    <span>Renewal Proof</span>
+                  </button>
+                )}
+                {m.selfie_path && (
                         <button
                           type="button"
                           className={`${styles.fileBtn} ${styles.filePhoto}`}
@@ -209,6 +263,18 @@ export const MembersTable = memo(function MembersTable({
                         </button>
                       )}
 
+                      {m.renewal_payment_path && (
+                        <button
+                          type="button"
+                          className={`${styles.fileBtn} ${styles.fileProof}`}
+                          title="Review renewal payment screenshot"
+                          onClick={() => onReview(m)}
+                        >
+                          <RefreshCw size={12} aria-hidden="true" />
+                          <span>Renewal Proof</span>
+                        </button>
+                      )}
+
                       {m.card_pdf_path && (
                         <button
                           type="button"
@@ -230,10 +296,14 @@ export const MembersTable = memo(function MembersTable({
                       <button
                         type="button"
                         className={`${styles.btnAction} ${styles.btnEdit}`}
-                        title="Review Payment & Application"
+                        title={
+                          m.membership_status === 'approved'
+                            ? 'Review / Renew Membership'
+                            : 'Review Payment & Application'
+                        }
                         onClick={() => onReview(m)}
                       >
-                        <Eye size={14} />
+                        {isRenewalPending ? <RefreshCw size={14} /> : <Eye size={14} />}
                       </button>
                       <button
                         type="button"
@@ -301,6 +371,8 @@ export const MembersTable = memo(function MembersTable({
             const amount = (m.payment_amount || 250).toLocaleString('en-IN');
             const years = Number(m.membership_duration_years) === 10 ? 10 : 1;
             const planLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+            const cardMeta = getCardStateMeta(m);
+            const isRenewalPending = m.renewal_status === 'pending_review';
 
             return (
             <div key={`mobile-${m.id}`} className={styles.mobileCard}>
@@ -323,6 +395,12 @@ export const MembersTable = memo(function MembersTable({
                     <MemIcon size={12} aria-hidden="true" />
                     <span>{memBadge.label}</span>
                   </span>
+                  {isRenewalPending && (
+                    <span className={`${styles.statusBadge} ${styles.statusPending}`}>
+                      <RefreshCw size={11} aria-hidden="true" />
+                      <span>Renewal</span>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -339,6 +417,12 @@ export const MembersTable = memo(function MembersTable({
                 <div>
                   <strong>Submitted:</strong> {formatDate(m.created_at)}
                 </div>
+                {cardMeta && (
+                  <div>
+                    <strong>Card:</strong>{' '}
+                    <span style={{ color: cardMeta.color, fontWeight: 700 }}>{cardMeta.label}</span>
+                  </div>
+                )}
               </div>
 
               <div className={styles.fileLinks}>
@@ -353,6 +437,16 @@ export const MembersTable = memo(function MembersTable({
                   </button>
                 ) : (
                   <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>
+                )}
+                {m.renewal_payment_path && (
+                  <button
+                    type="button"
+                    className={`${styles.fileBtn} ${styles.fileProof}`}
+                    onClick={() => onReview(m)}
+                  >
+                    <RefreshCw size={12} aria-hidden="true" />
+                    <span>Renewal Proof</span>
+                  </button>
                 )}
                 {m.selfie_path && (
                   <button
