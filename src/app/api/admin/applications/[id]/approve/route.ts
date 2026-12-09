@@ -157,10 +157,6 @@ export async function POST(
       throw new Error(`Card PDF upload failed: ${uploadErr.message}`);
     }
 
-    const { data: signedData } = await supabase.storage
-      .from('cards')
-      .createSignedUrl(cardPdfPath, 31536000);
-
     const nowIso = now.toISOString();
     const expiryIso = expiry.toISOString();
 
@@ -186,6 +182,10 @@ export async function POST(
       throw new Error(`Database update failed: ${updateErr.message}`);
     }
 
+    const statusUrl = `${getPublicOrigin(request)}/status?id=${encodeURIComponent(
+      member.application_id || memberId
+    )}`;
+
     let emailSent = false;
     let emailError: string | null = null;
     try {
@@ -197,7 +197,7 @@ export async function POST(
         issueDate: issueDateStr,
         expiryDate: expiryDateStr,
         pdfBuffer,
-        cardDownloadUrl: signedData?.signedUrl,
+        statusUrl,
       });
       emailSent = true;
     } catch (mailErr) {

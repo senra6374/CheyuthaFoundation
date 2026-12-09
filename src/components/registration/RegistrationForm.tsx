@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Upload,
@@ -94,7 +94,6 @@ export function RegistrationForm() {
     handleSubmit,
     setValue,
     trigger,
-    watch,
     formState: { errors },
   } = useForm<RegistrationFormValues>({
     resolver: zodResolver(registrationSchema),
@@ -112,7 +111,7 @@ export function RegistrationForm() {
     },
   });
 
-  const formValues = watch();
+  const formValues = useWatch({ control });
 
   const scrollToTop = () => {
     cardTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -233,11 +232,14 @@ export function RegistrationForm() {
     }
   };
 
+  useEffect(() => {
+    if (globalError) {
+      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [globalError]);
+
   const onInvalid = () => {
     setGlobalError('Please confirm the final declaration checkbox before submitting.');
-    setTimeout(() => {
-      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 50);
   };
 
   const onSubmit = async (data: RegistrationFormValues) => {
@@ -341,7 +343,8 @@ export function RegistrationForm() {
         email: data.email,
         emailStatus: payload.emailSent ? 'sent' : 'failed',
       });
-      window.location.assign(`/success?${params.toString()}`);
+      const successUrl = new URL(`/success?${params.toString()}`, window.location.origin);
+      window.location.assign(successUrl.toString());
     } catch (err) {
       console.error('Submission error:', err);
       const message = err instanceof Error ? err.message : String(err);
@@ -349,9 +352,6 @@ export function RegistrationForm() {
         `We couldn't submit your application (${message}). Please try again or call our helpline at 8328605200.`
       );
       setIsSubmitting(false);
-      setTimeout(() => {
-        errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 50);
     }
   };
 

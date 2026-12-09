@@ -42,6 +42,7 @@ before(async () => {
   await loadTsModule('src/lib/validators/registration.ts');
   await loadTsModule('src/lib/server/rate-limit.ts');
   await loadTsModule('src/lib/server/pdf-card.ts');
+  await loadTsModule('src/lib/server/mailer.ts');
 });
 
 after(() => {
@@ -156,5 +157,36 @@ describe('server PDF card generator', () => {
     assert.ok(Buffer.isBuffer(pdfBuf));
     assert.ok(pdfBuf.length > 5000);
     assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
+  });
+});
+
+describe('mailer deliverability & provider configuration', () => {
+  it('detects mail configuration across Gmail, Brevo, Resend, and custom SMTP', async () => {
+    const { isMailConfigured } = await loadTsModule('src/lib/server/mailer.ts');
+    const prevEnv = { ...process.env };
+    try {
+      delete process.env.RESEND_API_KEY;
+      delete process.env.MAIL_FROM;
+      delete process.env.BREVO_API_KEY;
+      delete process.env.BREVO_SENDER_EMAIL;
+      delete process.env.SMTP_HOST;
+      delete process.env.SMTP_USER;
+      delete process.env.SMTP_PASS;
+      delete process.env.GMAIL_USER;
+      delete process.env.GMAIL_APP_PASSWORD;
+
+      assert.equal(isMailConfigured(), false);
+
+      process.env.GMAIL_USER = 'test@gmail.com';
+      process.env.GMAIL_APP_PASSWORD = 'abcd efgh ijkl mnop';
+      assert.equal(isMailConfigured(), true);
+
+      delete process.env.GMAIL_USER;
+      process.env.RESEND_API_KEY = 're_test';
+      process.env.MAIL_FROM = 'Cheyutha <noreply@cfotindia.org>';
+      assert.equal(isMailConfigured(), true);
+    } finally {
+      process.env = prevEnv;
+    }
   });
 });

@@ -50,7 +50,9 @@ export const step1Schema = z.object({
     .trim()
     .min(1, 'Address is required.')
     .min(10, 'Please enter your complete address.'),
-  anyQuery: z.string().trim().optional(),
+  anyQuery: z.string().trim().max(500, 'Please keep your query under 500 characters.').optional(),
+  hospitalName: z.string().trim().max(150, 'Hospital name must be under 150 characters.').optional(),
+  doctorName: z.string().trim().max(150, 'Doctor name must be under 150 characters.').optional(),
   aadharPhoto: z
     .custom<File | null | undefined>()
     .refine((file) => !file || file.size <= MAX_FILE_SIZE, 'Aadhaar photo must be under 10MB.')
@@ -70,6 +72,7 @@ export const step1Schema = z.object({
 });
 
 export const step2Schema = z.object({
+  membershipPlan: z.enum(['1_year', '10_year']),
   paymentScreenshot: z
     .custom<File | null | undefined>(
       (file) => file instanceof File,
@@ -84,7 +87,7 @@ export const step2Schema = z.object({
     .boolean()
     .refine(
       (val) => val === true,
-      'Please confirm that you have completed the ₹250 payment and uploaded the screenshot.'
+      'Please confirm that you have completed the membership payment and uploaded the screenshot.'
     ),
 });
 

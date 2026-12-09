@@ -4,7 +4,7 @@ import {
   getPublicOrigin,
   isSupabaseNetworkError,
 } from '@/lib/server/supabase-admin';
-import { sendApplicationReceivedEmail } from '@/lib/server/mailer';
+import { isMailConfigured, sendApplicationReceivedEmail } from '@/lib/server/mailer';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG } from '@/lib/config';
 
@@ -230,10 +230,7 @@ export async function POST(request: NextRequest) {
     const origin = getPublicOrigin(request);
     const statusUrl = `${origin}/status?id=${encodeURIComponent(applicationId)}`;
 
-    const mailConfigured = Boolean(
-      (process.env.GMAIL_USER || '').trim() &&
-        (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
-    );
+    const mailConfigured = isMailConfigured();
 
     if (mailConfigured) {
       after(async () => {

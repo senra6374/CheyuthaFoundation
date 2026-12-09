@@ -4,7 +4,7 @@ import {
   getPublicOrigin,
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
-import { sendPaymentRejectedEmail } from '@/lib/server/mailer';
+import { isMailConfigured, sendPaymentRejectedEmail } from '@/lib/server/mailer';
 
 export async function POST(
   request: NextRequest,
@@ -60,10 +60,7 @@ export async function POST(
     const applicationId = member.application_id || member.member_id || id;
     const resubmitUrl = `${getPublicOrigin(request)}/status?id=${encodeURIComponent(applicationId)}`;
 
-    const mailConfigured = Boolean(
-      (process.env.GMAIL_USER || '').trim() &&
-        (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
-    );
+    const mailConfigured = isMailConfigured();
 
     if (mailConfigured && member.email) {
       after(async () => {

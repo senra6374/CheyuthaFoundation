@@ -38,10 +38,9 @@ export async function POST(
     const statusUrl = `${getPublicOrigin(request)}/status?id=${encodeURIComponent(applicationId)}`;
 
     if (member.membership_status === 'approved' && member.card_pdf_path) {
-      const [{ data: pdfBlob, error: dlErr }, { data: signedData }] = await Promise.all([
-        supabase.storage.from('cards').download(member.card_pdf_path),
-        supabase.storage.from('cards').createSignedUrl(member.card_pdf_path, 31536000),
-      ]);
+      const { data: pdfBlob, error: dlErr } = await supabase.storage
+        .from('cards')
+        .download(member.card_pdf_path);
       if (dlErr || !pdfBlob) {
         throw new Error('Could not download existing card PDF from storage');
       }
@@ -63,7 +62,7 @@ export async function POST(
         issueDate: formatLongDate(issueIso),
         expiryDate: formatLongDate(expiryIso),
         pdfBuffer,
-        cardDownloadUrl: signedData?.signedUrl,
+        statusUrl,
       });
     } else if (member.payment_status === 'rejected') {
       await sendPaymentRejectedEmail({

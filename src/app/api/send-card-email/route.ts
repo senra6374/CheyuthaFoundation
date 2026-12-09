@@ -242,22 +242,37 @@ export async function POST(request: NextRequest) {
     const info = await transporter.sendMail({
       from: `"${senderName.replace(/"/g, '')}" <${gmailUser}>`,
       to: email,
+      replyTo: gmailUser,
       subject: `Your Cheyutha Foundation Health Card (${memberId})`,
-      html: `
-        <div style="font-family: Arial, sans-serif; color: #1f2937; line-height: 1.6; max-width: 600px;">
-          <h2 style="color: #1a3561; margin-bottom: 8px;">Cheyutha Foundation</h2>
-          <p>Dear ${safeName},</p>
-          <p>Your Membership Health Card (<strong>${safeMemberId}</strong>) is ready and attached to this email as a PDF.</p>
-          <p>
-            You can also download it anytime using this link:<br />
-            <a href="${safeUrl}" style="color: #2563eb; font-weight: bold;">Download Your Health Card (PDF)</a>
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
-          <p style="font-size: 13px; color: #6b7280;">
-            Helpline: 8328605200 | www.cfotindia.org
-          </p>
-        </div>
-      `,
+      text: [
+        'Cheyutha Foundation',
+        '',
+        `Dear ${fullName},`,
+        '',
+        `Your Membership Health Card (${memberId}) is ready and attached to this email as a PDF.`,
+        `Download link: ${cardDownloadUrl}`,
+        '',
+        'Helpline: 8328605200 | www.cfotindia.org',
+      ].join('\n'),
+      html: `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /></head>
+<body style="font-family: Arial, sans-serif; color: #1f2937; line-height: 1.6;">
+  <div style="max-width: 600px; margin: 0 auto;">
+    <h2 style="color: #1a3561; margin-bottom: 8px;">Cheyutha Foundation</h2>
+    <p>Dear ${safeName},</p>
+    <p>Your Membership Health Card (<strong>${safeMemberId}</strong>) is ready and attached to this email as a PDF.</p>
+    <p>
+      You can also download it anytime using this link:<br />
+      <a href="${safeUrl}" style="color: #2563eb; font-weight: bold;">Download Your Health Card (PDF)</a>
+    </p>
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
+    <p style="font-size: 13px; color: #6b7280;">
+      Helpline: 8328605200 | www.cfotindia.org
+    </p>
+  </div>
+</body>
+</html>`,
       attachments: [
         {
           filename: `${safeFileId}-health-card.pdf`,

@@ -5,7 +5,7 @@ import {
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
 import { generateMembershipCardPdf } from '@/lib/server/pdf-card';
-import { sendPaymentApprovedCardEmail } from '@/lib/server/mailer';
+import { isMailConfigured, sendPaymentApprovedCardEmail } from '@/lib/server/mailer';
 import { formatLongDate } from '@/lib/utils/format';
 
 export async function POST(
@@ -73,7 +73,9 @@ export async function POST(
 
     const issueDateStr = formatLongDate(issueIso);
     const expiryDateStr = formatLongDate(expiryIso);
-    const verifyUrl = `${getPublicOrigin(request)}/verify?id=${encodeURIComponent(member.member_id)}`;
+    const origin = getPublicOrigin(request);
+    const verifyUrl = `${origin}/verify?id=${encodeURIComponent(member.member_id)}`;
+    const statusUrl = `${origin}/status?id=${encodeURIComponent(member.application_id || member.member_id)}`;
 
     let pdfBuffer: Uint8Array | Buffer;
     if (pdfFileBlob) {
@@ -115,7 +117,7 @@ export async function POST(
       throw new Error(`Card PDF upload failed: ${uploadErr.message}`);
     }
 
-    const [, { data: signed }] = await Promise.all([
+    const [, ] = await Promise.all([
       supabase
         .from('members')
         .update({
@@ -125,24 +127,26 @@ export async function POST(
           updated_at: new Date().toISOString(),
         })
         .eq('id', id),
-      supabase.storage.from('cards').createSignedUrl(cardPdfPath, 300),
+      Promise.resolve(),
     ]);
+
+    let signedUrl: string | null = null;
+    if (!sendEmail) {
+      const { data: signed } = await supabase.storage.from('cards').createSignedUrl(cardPdfPath, 300);
+      signedUrl = signed?.signedUrl || null;
+    }
 
     let emailSent = false;
     let emailError: string | null = null;
     let emailQueued = false;
 
     if (sendEmail && member.email) {
-      const mailConfigured = Boolean(
-        (process.env.GMAIL_USER || '').trim() &&
-          (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
-      );
+      const mailConfigured = isMailConfigured();
 
       if (asyncEmail && mailConfigured) {
         emailQueued = true;
         emailSent = true;
         const emailPdfBuffer = Buffer.from(pdfBuffer);
-        const signedDownloadUrl = signed?.signedUrl || undefined;
         after(async () => {
           let sent = false;
           let errMsg: string | null = null;
@@ -155,7 +159,7 @@ export async function POST(
               issueDate: issueDateStr,
               expiryDate: expiryDateStr,
               pdfBuffer: emailPdfBuffer,
-              cardDownloadUrl: signedDownloadUrl,
+              statusUrl,
             });
             sent = true;
           } catch (mailErr) {
@@ -181,7 +185,7 @@ export async function POST(
             issueDate: issueDateStr,
             expiryDate: expiryDateStr,
             pdfBuffer: Buffer.from(pdfBuffer),
-            cardDownloadUrl: signed?.signedUrl || undefined,
+            statusUrl,
           });
           emailSent = true;
         } catch (mailErr) {
@@ -202,7 +206,7 @@ export async function POST(
     return NextResponse.json({
       ok: true,
       cardPdfPath,
-      signedUrl: signed?.signedUrl || null,
+      signedUrl,
       emailSent,
       emailQueued,
       emailError,
