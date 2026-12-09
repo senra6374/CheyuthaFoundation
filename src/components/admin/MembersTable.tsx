@@ -1,5 +1,18 @@
 import { memo } from 'react';
-import { Mail, Pencil, Trash2, Inbox, Eye, IdCard } from 'lucide-react';
+import {
+  Mail,
+  Pencil,
+  Trash2,
+  Inbox,
+  Eye,
+  IdCard,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  ReceiptText,
+  Image as ImageIcon,
+  FileText,
+} from 'lucide-react';
 import type { Member } from '@/types/member';
 import { CONFIG } from '@/lib/config';
 import { formatDate } from '@/lib/utils/format';
@@ -21,16 +34,24 @@ interface MembersTableProps {
   onDelete: (member: Member) => void;
 }
 
-function getPaymentBadgeClass(status: string | undefined) {
-  if (status === 'verified') return styles.statusActive;
-  if (status === 'rejected') return styles.statusInactive;
-  return styles.fileCard;
+function getPaymentBadge(status: string | undefined) {
+  if (status === 'verified') {
+    return { cls: styles.statusActive, label: 'Verified', Icon: CheckCircle2 };
+  }
+  if (status === 'rejected') {
+    return { cls: styles.statusInactive, label: 'Rejected', Icon: XCircle };
+  }
+  return { cls: styles.statusPending, label: 'Under Review', Icon: Clock };
 }
 
-function getMembershipBadgeClass(status: string | undefined) {
-  if (status === 'approved') return styles.statusActive;
-  if (status === 'rejected') return styles.statusInactive;
-  return styles.fileCard;
+function getMembershipBadge(status: string | undefined) {
+  if (status === 'approved') {
+    return { cls: styles.statusActive, label: 'Approved', Icon: CheckCircle2 };
+  }
+  if (status === 'rejected') {
+    return { cls: styles.statusInactive, label: 'Rejected', Icon: XCircle };
+  }
+  return { cls: styles.statusNeutral, label: 'Pending', Icon: Clock };
 }
 
 export const MembersTable = memo(function MembersTable({
@@ -97,7 +118,16 @@ export const MembersTable = memo(function MembersTable({
                 </td>
               </tr>
             ) : (
-              pageRows.map((m, i) => (
+              pageRows.map((m, i) => {
+                const payBadge = getPaymentBadge(m.payment_status);
+                const memBadge = getMembershipBadge(m.membership_status);
+                const PayIcon = payBadge.Icon;
+                const MemIcon = memBadge.Icon;
+                const amount = (m.payment_amount || 250).toLocaleString('en-IN');
+                const years = Number(m.membership_duration_years) === 10 ? 10 : 1;
+                const planLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+
+                return (
                 <tr key={m.id}>
                   <td style={{ color: 'var(--ink-muted)', fontSize: '0.78rem' }}>
                     {start + i + 1}
@@ -118,30 +148,34 @@ export const MembersTable = memo(function MembersTable({
                   </td>
                   <td className={styles.mono}>{m.mobile_number || '—'}</td>
                   <td>
-                    <span
-                      className={`${styles.statusBadge} ${getPaymentBadgeClass(m.payment_status)}`}
-                    >
-                      {(m.payment_status || 'under_review').replace('_', ' ').toUpperCase()}
-                    </span>
+                    <div className={styles.statusCell}>
+                      <span className={`${styles.statusBadge} ${payBadge.cls}`}>
+                        <PayIcon size={12} aria-hidden="true" />
+                        <span>{payBadge.label}</span>
+                      </span>
+                      <span className={styles.statusSub}>₹{amount} UPI</span>
+                    </div>
                   </td>
                   <td>
-                    <span
-                      className={`${styles.statusBadge} ${getMembershipBadgeClass(
-                        m.membership_status
-                      )}`}
-                    >
-                      {(m.membership_status || 'pending_approval').replace('_', ' ').toUpperCase()}
-                    </span>
+                    <div className={styles.statusCell}>
+                      <span className={`${styles.statusBadge} ${memBadge.cls}`}>
+                        <MemIcon size={12} aria-hidden="true" />
+                        <span>{memBadge.label}</span>
+                      </span>
+                      <span className={styles.statusSub}>{planLabel}</span>
+                    </div>
                   </td>
                   <td>
                     <div className={styles.fileLinks}>
                       {m.payment_screenshot_path ? (
                         <button
                           type="button"
-                          className={`${styles.fileBtn} ${styles.fileCard}`}
+                          className={`${styles.fileBtn} ${styles.fileProof}`}
+                          title="Review payment screenshot"
                           onClick={() => onReview(m)}
                         >
-                          ₹{(m.payment_amount || 250).toLocaleString('en-IN')} Proof
+                          <ReceiptText size={12} aria-hidden="true" />
+                          <span>Proof</span>
                         </button>
                       ) : (
                         <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>
@@ -150,12 +184,14 @@ export const MembersTable = memo(function MembersTable({
                       {m.selfie_path && (
                         <button
                           type="button"
-                          className={`${styles.fileBtn} ${styles.fileSelfie}`}
+                          className={`${styles.fileBtn} ${styles.filePhoto}`}
+                          title="Preview passport photo"
                           onClick={() =>
                             onPreviewFile(CONFIG.BUCKET_SELFIE, m.selfie_path!, 'Passport Photo')
                           }
                         >
-                          Photo
+                          <ImageIcon size={12} aria-hidden="true" />
+                          <span>Photo</span>
                         </button>
                       )}
 
@@ -163,21 +199,25 @@ export const MembersTable = memo(function MembersTable({
                         <button
                           type="button"
                           className={`${styles.fileBtn} ${styles.fileAadhar}`}
+                          title="Preview Aadhaar photo"
                           onClick={() =>
                             onPreviewFile(CONFIG.BUCKET_AADHAR, m.aadhar_path!, 'Aadhaar Photo')
                           }
                         >
-                          Aadhaar
+                          <FileText size={12} aria-hidden="true" />
+                          <span>Aadhaar</span>
                         </button>
                       )}
 
                       {m.card_pdf_path && (
                         <button
                           type="button"
-                          className={`${styles.fileBtn} ${styles.fileAadhar}`}
+                          className={`${styles.fileBtn} ${styles.fileCardPdf}`}
+                          title="Open issued Health Card PDF"
                           onClick={() => onOpenCard(m.card_pdf_path!)}
                         >
-                          Card PDF
+                          <IdCard size={12} aria-hidden="true" />
+                          <span>Card PDF</span>
                         </button>
                       )}
                     </div>
@@ -231,7 +271,8 @@ export const MembersTable = memo(function MembersTable({
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -252,7 +293,16 @@ export const MembersTable = memo(function MembersTable({
             No applications found
           </div>
         ) : (
-          pageRows.map((m) => (
+          pageRows.map((m) => {
+            const payBadge = getPaymentBadge(m.payment_status);
+            const memBadge = getMembershipBadge(m.membership_status);
+            const PayIcon = payBadge.Icon;
+            const MemIcon = memBadge.Icon;
+            const amount = (m.payment_amount || 250).toLocaleString('en-IN');
+            const years = Number(m.membership_duration_years) === 10 ? 10 : 1;
+            const planLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+
+            return (
             <div key={`mobile-${m.id}`} className={styles.mobileCard}>
               <div className={styles.mobileCardTop}>
                 <div>
@@ -265,17 +315,13 @@ export const MembersTable = memo(function MembersTable({
                   )}
                 </div>
                 <div className={styles.mobileCardBadges}>
-                  <span
-                    className={`${styles.statusBadge} ${getPaymentBadgeClass(m.payment_status)}`}
-                  >
-                    {(m.payment_status || 'under_review').replace('_', ' ').toUpperCase()}
+                  <span className={`${styles.statusBadge} ${payBadge.cls}`}>
+                    <PayIcon size={12} aria-hidden="true" />
+                    <span>{payBadge.label}</span>
                   </span>
-                  <span
-                    className={`${styles.statusBadge} ${getMembershipBadgeClass(
-                      m.membership_status
-                    )}`}
-                  >
-                    {(m.membership_status || 'pending_approval').replace('_', ' ').toUpperCase()}
+                  <span className={`${styles.statusBadge} ${memBadge.cls}`}>
+                    <MemIcon size={12} aria-hidden="true" />
+                    <span>{memBadge.label}</span>
                   </span>
                 </div>
               </div>
@@ -283,6 +329,9 @@ export const MembersTable = memo(function MembersTable({
               <div className={styles.mobileCardMeta}>
                 <div>
                   <strong>Mobile:</strong> <span className={styles.mono}>{m.mobile_number || '—'}</span>
+                </div>
+                <div>
+                  <strong>Plan:</strong> ₹{amount} / {planLabel}
                 </div>
                 <div>
                   <strong>Age/Gender:</strong> {m.gender || '—'} / {m.age ?? '—'} yrs
@@ -296,10 +345,11 @@ export const MembersTable = memo(function MembersTable({
                 {m.payment_screenshot_path ? (
                   <button
                     type="button"
-                    className={`${styles.fileBtn} ${styles.fileCard}`}
+                    className={`${styles.fileBtn} ${styles.fileProof}`}
                     onClick={() => onReview(m)}
                   >
-                    ₹{(m.payment_amount || 250).toLocaleString('en-IN')} Proof
+                    <ReceiptText size={12} aria-hidden="true" />
+                    <span>Proof</span>
                   </button>
                 ) : (
                   <span className={`${styles.fileBtn} ${styles.fileNone}`}>No Proof</span>
@@ -307,12 +357,13 @@ export const MembersTable = memo(function MembersTable({
                 {m.selfie_path && (
                   <button
                     type="button"
-                    className={`${styles.fileBtn} ${styles.fileSelfie}`}
+                    className={`${styles.fileBtn} ${styles.filePhoto}`}
                     onClick={() =>
                       onPreviewFile(CONFIG.BUCKET_SELFIE, m.selfie_path!, 'Passport Photo')
                     }
                   >
-                    Photo
+                    <ImageIcon size={12} aria-hidden="true" />
+                    <span>Photo</span>
                   </button>
                 )}
                 {m.aadhar_path && (
@@ -323,16 +374,18 @@ export const MembersTable = memo(function MembersTable({
                       onPreviewFile(CONFIG.BUCKET_AADHAR, m.aadhar_path!, 'Aadhaar Photo')
                     }
                   >
-                    Aadhaar
+                    <FileText size={12} aria-hidden="true" />
+                    <span>Aadhaar</span>
                   </button>
                 )}
                 {m.card_pdf_path && (
                   <button
                     type="button"
-                    className={`${styles.fileBtn} ${styles.fileAadhar}`}
+                    className={`${styles.fileBtn} ${styles.fileCardPdf}`}
                     onClick={() => onOpenCard(m.card_pdf_path!)}
                   >
-                    Card PDF
+                    <IdCard size={12} aria-hidden="true" />
+                    <span>Card PDF</span>
                   </button>
                 )}
               </div>
@@ -384,7 +437,8 @@ export const MembersTable = memo(function MembersTable({
                 </div>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

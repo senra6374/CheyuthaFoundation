@@ -465,18 +465,49 @@
   color: var(--ink-secondary);
 }
 
-.statusBadge {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
+.statusCell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.statusSub {
   font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  padding-left: 2px;
+  white-space: nowrap;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.73rem;
   font-weight: 700;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 
 .statusActive {
   background: var(--status-success-bg);
   color: var(--status-success);
   border: 1px solid var(--status-success-bdr);
+}
+
+.statusPending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border: 1px solid var(--status-warning-bdr);
+}
+
+.statusNeutral {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-strong);
 }
 
 .statusInactive {
@@ -488,22 +519,51 @@
 /* ── FILE LINKS ─────────────────────────────── */
 .fileLinks {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
+  max-width: 230px;
 }
 
 .fileBtn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 6px;
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
   text-decoration: none;
-  transition: all 0.15s;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.fileProof {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border-color: var(--status-warning-bdr);
+}
+
+.fileProof:hover {
+  background: var(--status-warning);
+  border-color: var(--status-warning);
+  color: #ffffff;
+}
+
+.filePhoto {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+.filePhoto:hover {
+  background: var(--brand-tint);
+  border-color: var(--brand-secondary);
+  color: var(--brand-primary);
 }
 
 .fileAadhar {
@@ -514,6 +574,19 @@
 
 .fileAadhar:hover {
   background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #ffffff;
+}
+
+.fileCardPdf {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+.fileCardPdf:hover {
+  background: var(--brand-primary-hover);
+  border-color: var(--brand-primary-hover);
   color: #ffffff;
 }
 
