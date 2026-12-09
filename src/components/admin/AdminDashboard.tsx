@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Search, RefreshCw } from 'lucide-react';
 import { CONFIG } from '@/lib/config';
 import { formatLongDate } from '@/lib/utils/format';
-import { getSupabaseClient } from '@/lib/supabase/client';
+import { clearStoredAdminSession, getValidAdminToken, logoutAdmin } from '@/lib/admin-auth';
 import type { Member, MemberUpdate } from '@/types/member';
 import { StatsGrid } from './StatsGrid';
 import { MembersTable } from './MembersTable';
@@ -64,7 +64,6 @@ export function AdminDashboard() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -99,12 +98,8 @@ export function AdminDashboard() {
   }, []);
 
   const getFreshToken = useCallback(async (): Promise<string> => {
-    const supabase = getSupabaseClient();
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token || accessToken;
-    if (!token) throw new Error('Session expired. Please sign in again.');
-    return token;
-  }, [accessToken]);
+    return getValidAdminToken();
+  }, []);
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -119,6 +114,11 @@ export function AdminDashboard() {
           Authorization: `Bearer ${token}`,
         },
       });
+      if (res.status === 401) {
+        clearStoredAdminSession();
+        router.replace('/admin/login');
+        return;
+      }
       const payload = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         members?: Member[];
@@ -131,49 +131,44 @@ export function AdminDashboard() {
       setCurrentPage(1);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      if (msg.toLowerCase().includes('session expired')) {
+        router.replace('/admin/login');
+        return;
+      }
       showToast('Failed to load: ' + msg, 'error');
       setMembers([]);
     } finally {
       setLoading(false);
     }
-  }, [paymentFilter, membershipFilter, getFreshToken, showToast]);
+  }, [paymentFilter, membershipFilter, getFreshToken, showToast, router]);
 
   useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-    try {
-      const supabase = getSupabaseClient();
-      supabase.auth
-        .getSession()
-        .then(({ data }) => {
-          if (!data.session) {
-            router.replace('/admin/login');
-          } else {
-            setAccessToken(data.session.access_token);
-            setAuthChecked(true);
-            loadMembers();
-          }
-        })
-        .catch((err) => {
-          setConfigError(err instanceof Error ? err.message : 'Unable to verify admin session.');
-        });
-
-      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (!session) {
-          setAccessToken(null);
+    let cancelled = false;
+    getFreshToken()
+      .then(() => {
+        if (!cancelled) {
+          setAuthChecked(true);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.toLowerCase().includes('session') || msg.toLowerCase().includes('unauthorized')) {
           router.replace('/admin/login');
         } else {
-          setAccessToken(session.access_token);
+          setConfigError(msg || 'Unable to verify admin session.');
         }
       });
-      unsubscribe = () => listener.subscription.unsubscribe();
-    } catch (err) {
-      setConfigError(err instanceof Error ? err.message : 'Supabase configuration missing.');
-    }
 
     return () => {
-      unsubscribe?.();
+      cancelled = true;
     };
-  }, [router, loadMembers]);
+  }, [getFreshToken, router]);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    void loadMembers();
+  }, [authChecked, loadMembers]);
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -230,8 +225,7 @@ export function AdminDashboard() {
   }, [members, searchQuery, dateFilter, customDate]);
 
   const handleLogout = async () => {
-    const supabase = getSupabaseClient();
-    await supabase.auth.signOut();
+    await logoutAdmin();
     router.replace('/admin/login');
   };
 
@@ -375,7 +369,11 @@ export function AdminDashboard() {
             setMembers((prev) =>
               prev.map((m) =>
                 m.id === member.id
-                  ? { ...m, card_pdf_path: cardPdfPath, email_sent: emailOk }
+                  ? {
+                      ...m,
+                      card_pdf_path: cardPdfPath,
+                      email_status: emailOk ? 'sent' : 'failed',
+                    }
                   : m
               )
             );
@@ -469,9 +467,19 @@ export function AdminDashboard() {
 
   const handleSaveEdit = async (id: string, updates: MemberUpdate) => {
     try {
-      const supabase = getSupabaseClient();
-      const { error } = await supabase.from('members').update(updates).eq('id', id);
-      if (error) throw error;
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(updates),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Update failed');
+      }
       setEditingMember(null);
       showToast('Member updated successfully!', 'success');
       await loadMembers();
@@ -483,20 +491,17 @@ export function AdminDashboard() {
 
   const handleConfirmDelete = async (member: Member) => {
     try {
-      const supabase = getSupabaseClient();
-      const delStorage = async (bucket: string, path: string | null) => {
-        if (path) {
-          await supabase.storage.from(bucket).remove([path]).catch(() => {});
-        }
-      };
-
-      await delStorage(CONFIG.BUCKET_AADHAR, member.aadhar_path);
-      await delStorage(CONFIG.BUCKET_SELFIE, member.selfie_path);
-      await delStorage(CONFIG.BUCKET_CARDS, member.card_pdf_path);
-      await delStorage(CONFIG.BUCKET_PAYMENTS, member.payment_screenshot_path);
-
-      const { error } = await supabase.from('members').delete().eq('id', member.id);
-      if (error) throw error;
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const payload = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Delete failed');
+      }
 
       setDeletingMember(null);
       showToast('Application deleted successfully.', 'success');

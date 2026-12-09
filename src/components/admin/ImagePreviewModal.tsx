@@ -16,7 +16,7 @@ export function ImagePreviewModal({ preview, onClose }: ImagePreviewModalProps) 
       <div className={`${styles.modal} ${styles.imgModal}`} onClick={(e) => e.stopPropagation()}>
         <h3>{preview.title}</h3>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={preview.url} alt={preview.title} />
+        <img src={preview.url} alt={preview.title} crossOrigin="anonymous" />
         <div style={{ marginTop: 14, textAlign: 'center' }}>
           <a
             href={preview.url}

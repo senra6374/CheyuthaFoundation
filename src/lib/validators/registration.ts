@@ -1,8 +1,26 @@
 import { z } from 'zod';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-const ALLOWED_PAYMENT_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+const ALLOWED_PAYMENT_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+];
+const ALLOWED_IMAGE_EXTS = /\.(jpe?g|png|webp)$/i;
+const ALLOWED_PAYMENT_EXTS = /\.(jpe?g|png|webp|pdf)$/i;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+
+function isAllowedImageFile(file: File): boolean {
+  if (file.type) return ALLOWED_IMAGE_TYPES.includes(file.type.toLowerCase());
+  return ALLOWED_IMAGE_EXTS.test(file.name);
+}
+
+function isAllowedPaymentFile(file: File): boolean {
+  if (file.type) return ALLOWED_PAYMENT_TYPES.includes(file.type.toLowerCase());
+  return ALLOWED_PAYMENT_EXTS.test(file.name);
+}
 
 export const step1Schema = z.object({
   fullName: z
@@ -37,7 +55,7 @@ export const step1Schema = z.object({
     .custom<File | null | undefined>()
     .refine((file) => !file || file.size <= MAX_FILE_SIZE, 'Aadhaar photo must be under 10MB.')
     .refine(
-      (file) => !file || ALLOWED_IMAGE_TYPES.includes(file.type),
+      (file) => !file || isAllowedImageFile(file),
       'Only JPG, PNG, or WebP images are allowed.'
     )
     .optional()
@@ -46,7 +64,7 @@ export const step1Schema = z.object({
     .custom<File | null | undefined>((file) => file instanceof File, 'Passport photo is required.')
     .refine((file) => !file || file.size <= MAX_FILE_SIZE, 'Passport photo must be under 10MB.')
     .refine(
-      (file) => !file || ALLOWED_IMAGE_TYPES.includes(file.type),
+      (file) => !file || isAllowedImageFile(file),
       'Only JPG, PNG, or WebP images are allowed.'
     ),
 });
@@ -59,8 +77,8 @@ export const step2Schema = z.object({
     )
     .refine((file) => !file || file.size <= MAX_FILE_SIZE, 'Payment proof must be under 10MB.')
     .refine(
-      (file) => !file || ALLOWED_PAYMENT_TYPES.includes(file.type),
-      'Only JPG, JPEG, PNG, or PDF files are allowed.'
+      (file) => !file || isAllowedPaymentFile(file),
+      'Only JPG, JPEG, PNG, WebP, or PDF files are allowed.'
     ),
   paymentConfirmed: z
     .boolean()

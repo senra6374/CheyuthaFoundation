@@ -165,7 +165,7 @@ export function RegistrationForm() {
       return;
     }
 
-    const isPdf = file.type === 'application/pdf';
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     setPaymentFileInfo({
       name: file.name,
       sizeKb: Math.max(1, Math.round(file.size / 1024)),
@@ -254,7 +254,8 @@ export function RegistrationForm() {
       setProgressMsg('Submitting your application…');
 
       const paymentFile = data.paymentScreenshot as File;
-      const isPaymentPdf = paymentFile.type === 'application/pdf';
+      const isPaymentPdf =
+        paymentFile.type === 'application/pdf' || /\.pdf$/i.test(paymentFile.name);
 
       const [selfieBlob, aadharBlob, paymentBlob] = await Promise.all([
         compressSelfie(data.selfiePhoto as File),
@@ -806,7 +807,7 @@ export function RegistrationForm() {
                       ref={paymentInputRef}
                       type="file"
                       id="paymentScreenshot"
-                      accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                      accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                       className={styles.fileInput}
                       onChange={handlePaymentFileChange}
                     />
@@ -819,7 +820,7 @@ export function RegistrationForm() {
                           Click or tap to upload Payment Screenshot
                         </div>
                         <div className={styles.uploadHint}>
-                          Compulsory • JPG, JPEG, PNG or PDF (max 10MB)
+                          Compulsory • JPG, JPEG, PNG, WebP or PDF (max 10MB)
                         </div>
                       </div>
                     ) : paymentFileInfo.isPdf ? (

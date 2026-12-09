@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
-import { getSupabaseClient } from '@/lib/supabase/client';
+import { getValidAdminToken, loginAdmin } from '@/lib/admin-auth';
 import styles from '@/components/admin/AdminDashboard.module.css';
 
 export default function AdminLoginPage() {
@@ -15,16 +15,17 @@ export default function AdminLoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    try {
-      const supabase = getSupabaseClient();
-      supabase.auth.getSession().then(({ data }) => {
-        if (data.session) {
-          router.replace('/admin');
-        }
+    let active = true;
+    getValidAdminToken()
+      .then(() => {
+        if (active) router.replace('/admin');
+      })
+      .catch(() => {
+        // Not signed in yet
       });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Supabase configuration missing.');
-    }
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -32,15 +33,7 @@ export default function AdminLoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const supabase = getSupabaseClient();
-      const { error: authError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (authError) {
-        setError(authError.message || 'Invalid credentials. Please try again.');
-        return;
-      }
+      await loginAdmin(email, password);
       router.replace('/admin');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');

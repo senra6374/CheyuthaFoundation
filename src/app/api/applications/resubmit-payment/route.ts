@@ -15,9 +15,15 @@ export async function POST(request: NextRequest) {
     const applicationId = String(body.applicationId || '').trim();
     const paymentScreenshotPath = String(body.paymentScreenshotPath || '').trim();
 
-    if (!applicationId || !paymentScreenshotPath) {
+    if (
+      !applicationId ||
+      !paymentScreenshotPath ||
+      paymentScreenshotPath.includes('..') ||
+      paymentScreenshotPath.startsWith('/') ||
+      !paymentScreenshotPath.startsWith(applicationId)
+    ) {
       return NextResponse.json(
-        { ok: false, error: 'Application ID and payment screenshot path are required.' },
+        { ok: false, error: 'Valid Application ID and payment screenshot path are required.' },
         { status: 400 }
       );
     }

@@ -16,14 +16,43 @@ export function getServerSupabaseConfig() {
     throw new Error('Server Supabase configuration missing (SUPABASE_URL or key)');
   }
 
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('Invalid SUPABASE_URL configuration');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Invalid SUPABASE_URL protocol');
+  }
+
   return { url, key };
+}
+
+export const ADMIN_ACCESS_COOKIE = 'cf_admin_access_token';
+export const ADMIN_REFRESH_COOKIE = 'cf_admin_refresh_token';
+
+export function isSupabaseNetworkError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const cause = err instanceof Error && 'cause' in err ? String((err as { cause?: unknown }).cause) : '';
+  const combined = `${msg} ${cause}`.toLowerCase();
+  return (
+    combined.includes('fetch failed') ||
+    combined.includes('enotfound') ||
+    combined.includes('econnrefused') ||
+    combined.includes('etimedout') ||
+    combined.includes('network')
+  );
 }
 
 export function createServerSupabaseClient(accessToken?: string): SupabaseClient {
   const { url, key } = getServerSupabaseConfig();
+  const hasServiceRole = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim());
+  const useUserToken = Boolean(accessToken && !hasServiceRole);
+
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-    ...(accessToken
+    ...(useUserToken
       ? {
           global: {
             headers: {
@@ -39,10 +68,13 @@ export async function verifyAdminRequest(
   request: NextRequest
 ): Promise<{ user: User; token: string } | null> {
   const authHeader = request.headers.get('authorization') || '';
-  if (!authHeader.toLowerCase().startsWith('bearer ')) {
-    return null;
+  let token = '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    token = authHeader.slice(7).trim();
   }
-  const token = authHeader.slice(7).trim();
+  if (!token) {
+    token = request.cookies.get(ADMIN_ACCESS_COOKIE)?.value?.trim() || '';
+  }
   if (!token) return null;
 
   const supabase = createServerSupabaseClient();

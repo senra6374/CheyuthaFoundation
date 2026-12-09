@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
+import { createServerSupabaseClient, isSupabaseNetworkError } from '@/lib/server/supabase-admin';
 import { sendApplicationReceivedEmail } from '@/lib/server/mailer';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG } from '@/lib/config';
@@ -97,7 +97,12 @@ export async function POST(request: NextRequest) {
       !EMAIL_REGEX.test(email) ||
       address.length < 10 ||
       !selfiePath ||
+      selfiePath.includes('..') ||
+      selfiePath.startsWith('/') ||
+      (aadharPath && (aadharPath.includes('..') || aadharPath.startsWith('/'))) ||
       !paymentScreenshotPath ||
+      paymentScreenshotPath.includes('..') ||
+      paymentScreenshotPath.startsWith('/') ||
       !paymentConfirmed ||
       !consent
     ) {
@@ -129,7 +134,10 @@ export async function POST(request: NextRequest) {
           cacheControl: '3600',
         });
         if (error) {
-          throw new Error(`Storage upload failed (${bucket}/${path}): ${error.message}`);
+          const detail = isSupabaseNetworkError(error)
+            ? `${error.message} — Supabase storage host is unreachable`
+            : error.message;
+          throw new Error(`Storage upload failed (${bucket}/${path}): ${detail}`);
         }
       };
 

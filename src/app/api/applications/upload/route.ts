@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
+import { createServerSupabaseClient, isSupabaseNetworkError } from '@/lib/server/supabase-admin';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG } from '@/lib/config';
 
@@ -55,9 +55,12 @@ export async function POST(request: NextRequest) {
     });
 
     if (error) {
+      const detail = isSupabaseNetworkError(error)
+        ? `${error.message} — Supabase storage host is unreachable`
+        : error.message;
       return NextResponse.json(
-        { ok: false, error: `Storage upload failed (${bucket}/${path}): ${error.message}` },
-        { status: 500 }
+        { ok: false, error: `Storage upload failed (${bucket}/${path}): ${detail}` },
+        { status: isSupabaseNetworkError(error) ? 502 : 500 }
       );
     }
 

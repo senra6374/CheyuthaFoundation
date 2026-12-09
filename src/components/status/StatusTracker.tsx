@@ -9,8 +9,20 @@ import { formatDate } from '@/lib/utils/format';
 import type { Member } from '@/types/member';
 import styles from './StatusTracker.module.css';
 
-const ALLOWED_PAYMENT_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+const ALLOWED_PAYMENT_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+];
+const ALLOWED_PAYMENT_EXTS = /\.(jpe?g|png|webp|pdf)$/i;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+function isAllowedPaymentFile(file: File): boolean {
+  if (file.type) return ALLOWED_PAYMENT_TYPES.includes(file.type.toLowerCase());
+  return ALLOWED_PAYMENT_EXTS.test(file.name);
+}
 
 export function StatusTracker() {
   const searchParams = useSearchParams();
@@ -84,8 +96,8 @@ export function StatusTracker() {
   const handleResubmit = async () => {
     if (!member || !member.application_id || !resubmitFile) return;
 
-    if (!ALLOWED_PAYMENT_TYPES.includes(resubmitFile.type)) {
-      setErrorMsg('Only JPG, JPEG, PNG, or PDF files are allowed.');
+    if (!isAllowedPaymentFile(resubmitFile)) {
+      setErrorMsg('Only JPG, JPEG, PNG, WebP, or PDF files are allowed.');
       return;
     }
     if (resubmitFile.size > MAX_FILE_SIZE) {
@@ -102,7 +114,9 @@ export function StatusTracker() {
       let contentType = resubmitFile.type || 'application/octet-stream';
       let ext = 'pdf';
 
-      if (resubmitFile.type !== 'application/pdf') {
+      const isPdf =
+        resubmitFile.type === 'application/pdf' || /\.pdf$/i.test(resubmitFile.name);
+      if (!isPdf) {
         blob = await compressImage(resubmitFile, 1400, 1400, 0.8, 'image/jpeg');
         contentType = 'image/jpeg';
         ext = 'jpg';
@@ -228,7 +242,7 @@ export function StatusTracker() {
                 <input
                   id="resubmitPayment"
                   type="file"
-                  accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                  accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                   onChange={(e) => setResubmitFile(e.target.files?.[0] || null)}
                 />
                 <button

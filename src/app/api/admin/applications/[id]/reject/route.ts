@@ -25,7 +25,7 @@ export async function POST(
     );
   }
 
-  const supabase = createServerSupabaseClient();
+  const supabase = createServerSupabaseClient(admin.token);
 
   try {
     const { data: member, error: fetchErr } = await supabase

@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const paymentStatus = request.nextUrl.searchParams.get('paymentStatus') || '';
     const membershipStatus = request.nextUrl.searchParams.get('membershipStatus') || '';
 
-    const supabase = createServerSupabaseClient();
+    const supabase = createServerSupabaseClient(admin.token);
     let q = supabase.from('members').select('*').order('created_at', { ascending: false });
 
     if (paymentStatus) q = q.eq('payment_status', paymentStatus);

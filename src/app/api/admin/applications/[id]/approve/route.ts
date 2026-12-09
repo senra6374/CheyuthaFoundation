@@ -43,7 +43,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const supabase = createServerSupabaseClient();
+  const supabase = createServerSupabaseClient(admin.token);
 
   try {
     const [{ data: member, error: fetchErr }, generatedId, body] = await Promise.all([

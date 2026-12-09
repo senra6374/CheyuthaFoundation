@@ -171,7 +171,7 @@ export function HealthCard({
               <div className={styles.photoFrame}>
                 {photoUrl ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
-                  <img src={photoUrl} alt={fullName} />
+                  <img src={photoUrl} alt={fullName} crossOrigin="anonymous" />
                 ) : (
                   <div className={styles.photoPlaceholder}>
                     <User size={44} strokeWidth={1.6} />

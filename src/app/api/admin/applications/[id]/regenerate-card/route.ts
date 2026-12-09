@@ -17,7 +17,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const supabase = createServerSupabaseClient();
+  const supabase = createServerSupabaseClient(admin.token);
 
   try {
     const { data: member, error: fetchErr } = await supabase
@@ -143,44 +143,55 @@ export async function POST(
         const emailPdfBuffer = Buffer.from(pdfBuffer);
         const signedDownloadUrl = signed?.signedUrl || undefined;
         after(async () => {
-          const errMsg = await sendPaymentApprovedCardEmail({
-            email: member.email,
-            fullName: member.full_name,
-            memberId: member.member_id,
-            applicationId: member.application_id,
-            issueDate: issueDateStr,
-            expiryDate: expiryDateStr,
-            pdfBuffer: emailPdfBuffer,
-            cardDownloadUrl: signedDownloadUrl,
-          });
-          const sent = !errMsg;
+          let sent = false;
+          let errMsg: string | null = null;
+          try {
+            await sendPaymentApprovedCardEmail({
+              email: member.email,
+              fullName: member.full_name,
+              memberId: member.member_id,
+              applicationId: member.application_id || member.member_id,
+              issueDate: issueDateStr,
+              expiryDate: expiryDateStr,
+              pdfBuffer: emailPdfBuffer,
+              cardDownloadUrl: signedDownloadUrl,
+            });
+            sent = true;
+          } catch (mailErr) {
+            errMsg = mailErr instanceof Error ? mailErr.message : String(mailErr);
+            console.error('Approval card email failed:', errMsg);
+          }
+
           await supabase
             .from('members')
             .update({
-              email_sent: sent,
-              email_sent_at: sent ? new Date().toISOString() : null,
+              email_status: sent ? 'sent' : 'failed',
               email_error: errMsg,
             })
             .eq('id', id);
         });
       } else {
-        emailError = await sendPaymentApprovedCardEmail({
-          email: member.email,
-          fullName: member.full_name,
-          memberId: member.member_id,
-          applicationId: member.application_id,
-          issueDate: issueDateStr,
-          expiryDate: expiryDateStr,
-          pdfBuffer: Buffer.from(pdfBuffer),
-          cardDownloadUrl: signed?.signedUrl || undefined,
-        });
-        emailSent = !emailError;
+        try {
+          await sendPaymentApprovedCardEmail({
+            email: member.email,
+            fullName: member.full_name,
+            memberId: member.member_id,
+            applicationId: member.application_id || member.member_id,
+            issueDate: issueDateStr,
+            expiryDate: expiryDateStr,
+            pdfBuffer: Buffer.from(pdfBuffer),
+            cardDownloadUrl: signed?.signedUrl || undefined,
+          });
+          emailSent = true;
+        } catch (mailErr) {
+          emailError = mailErr instanceof Error ? mailErr.message : String(mailErr);
+          console.error('Regenerate card email failed:', emailError);
+        }
 
         await supabase
           .from('members')
           .update({
-            email_sent: emailSent,
-            email_sent_at: emailSent ? new Date().toISOString() : null,
+            email_status: emailSent ? 'sent' : 'failed',
             email_error: emailError,
           })
           .eq('id', id);
