@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, RefreshCw } from 'lucide-react';
+import { Search, RefreshCw, FileSpreadsheet } from 'lucide-react';
 import { CONFIG } from '@/lib/config';
 import { formatLongDate } from '@/lib/utils/format';
 import { clearStoredAdminSession, getValidAdminToken, logoutAdmin } from '@/lib/admin-auth';
@@ -73,6 +73,7 @@ export function AdminDashboard() {
   const [customDate, setCustomDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [resendingId, setResendingId] = useState<string | null>(null);
+  const [downloadingReport, setDownloadingReport] = useState(false);
 
   const [reviewingMember, setReviewingMember] = useState<Member | null>(null);
   const [previewingCardMember, setPreviewingCardMember] = useState<Member | null>(null);
@@ -264,6 +265,53 @@ export function AdminDashboard() {
   const handleLogout = async () => {
     await logoutAdmin();
     router.replace('/admin/login');
+  };
+
+  const handleDownloadWeeklyReport = async () => {
+    if (downloadingReport) return;
+    setDownloadingReport(true);
+    try {
+      const token = await getFreshToken();
+      const params = new URLSearchParams({ range: '7d' });
+      if (paymentFilter) params.set('paymentStatus', paymentFilter);
+      if (membershipFilter) params.set('membershipStatus', membershipFilter);
+
+      const res = await fetch(`/api/admin/reports/weekly?${params.toString()}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (res.status === 401) {
+        clearStoredAdminSession();
+        router.replace('/admin/login');
+        return;
+      }
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errPayload.error || 'Failed to generate Excel report');
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('content-disposition') || '';
+      const nameMatch = disposition.match(/filename="([^"]+)"/i);
+      const filename = nameMatch?.[1] || `cheyutha-weekly-report-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+
+      showToast('Weekly Excel report downloaded!', 'success');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Report download failed: ' + msg, 'error');
+    } finally {
+      setDownloadingReport(false);
+    }
   };
 
   const getAdminSignedUrl = useCallback(
@@ -678,6 +726,16 @@ export function AdminDashboard() {
 
           <button type="button" className={styles.btnRefresh} onClick={loadMembers}>
             <RefreshCw size={14} /> Refresh
+          </button>
+
+          <button
+            type="button"
+            className={styles.btnReport}
+            disabled={downloadingReport}
+            onClick={handleDownloadWeeklyReport}
+          >
+            <FileSpreadsheet size={15} aria-hidden="true" />
+            <span>{downloadingReport ? 'Exporting…' : 'Weekly Report (.xlsx)'}</span>
           </button>
         </div>
 

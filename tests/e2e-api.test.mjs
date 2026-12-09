@@ -45,6 +45,9 @@ function matchFilters(rows, searchParams) {
       const pattern = v.slice(5).replace(/%/g, '.*');
       const re = new RegExp(`^${pattern}$`);
       out = out.filter((r) => re.test(String(r[k] ?? '')));
+    } else if (v.startsWith('gte.')) {
+      const target = v.slice(4);
+      out = out.filter((r) => String(r[k] ?? '') >= target);
     }
   }
   const order = searchParams.get('order');
@@ -331,6 +334,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
       ['POST', '/api/admin/applications/123/regenerate-card'],
       ['POST', '/api/admin/applications/123/retry-email'],
       ['POST', '/api/admin/files/signed-url'],
+      ['GET', '/api/admin/reports/weekly'],
     ]) {
       const r = await fetch(`${appUrl}${p}`, { method });
       assert.equal(r.status, 401, `Expected 401 on unauth ${method} ${p}`);
@@ -503,6 +507,34 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(editPayload.member.full_name, 'Ravi Kumar Updated');
     assert.equal(editPayload.member.hospital_name, 'Apollo Hospitals');
     assert.equal(editPayload.member.doctor_name, 'Dr. Suresh Reddy');
+
+    // Invalid weekly report range -> 400
+    assert.equal(
+      (
+        await fetch(`${appUrl}/api/admin/reports/weekly?range=invalid`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+      400
+    );
+
+    // Valid weekly Excel report download -> 200 XLSX
+    const reportRes = await fetch(`${appUrl}/api/admin/reports/weekly?range=7d`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(reportRes.status, 200);
+    assert.equal(
+      reportRes.headers.get('content-type'),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    assert.match(
+      reportRes.headers.get('content-disposition') || '',
+      /^attachment; filename="cheyutha-weekly-report-\d{4}-\d{2}-\d{2}\.xlsx"$/
+    );
+    const reportBytes = new Uint8Array(await reportRes.arrayBuffer());
+    assert.ok(reportBytes.length > 2000);
+    assert.equal(reportBytes[0], 0x50);
+    assert.equal(reportBytes[1], 0x4b);
   });
 
   it('handles reject -> resubmit payment -> concurrent approval collision retry -> regenerate card -> verify -> delete', async () => {

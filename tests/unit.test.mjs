@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { unzipSync, strFromU8 } from 'fflate';
 
 let tempDir;
 const loaded = {};
@@ -43,6 +44,7 @@ before(async () => {
   await loadTsModule('src/lib/server/rate-limit.ts');
   await loadTsModule('src/lib/server/pdf-card.ts');
   await loadTsModule('src/lib/server/mailer.ts');
+  await loadTsModule('src/lib/server/excel-report.ts');
 });
 
 after(() => {
@@ -193,5 +195,76 @@ describe('mailer deliverability & provider configuration', () => {
     } finally {
       process.env = prevEnv;
     }
+  });
+});
+
+describe('weekly Excel report generator', () => {
+  it('generates a valid multi-sheet .xlsx workbook for mixed plans and empty sets', async () => {
+    const { buildWeeklyReportWorkbook } = await loadTsModule('src/lib/server/excel-report.ts');
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    const buf = await buildWeeklyReportWorkbook(
+      [
+        {
+          id: '1',
+          application_id: 'APP26-XLS001',
+          member_id: 'CF260001',
+          full_name: '=SUM(A1:A2)',
+          gender: 'Female',
+          age: 40,
+          relation: 'Self',
+          mobile_number: '9876543210',
+          email: 'sita@example.com',
+          address: 'Hyderabad',
+          any_query: null,
+          hospital_name: 'NIMS',
+          doctor_name: 'Dr. Rao',
+          aadhar_path: null,
+          selfie_path: 'APP26-XLS001/selfie.jpg',
+          payment_screenshot_path: 'APP26-XLS001/payment.jpg',
+          card_pdf_path: 'CF260001/card.pdf',
+          payment_amount: 1000,
+          membership_duration_years: 10,
+          payment_status: 'verified',
+          membership_status: 'approved',
+          rejection_reason: null,
+          status: 'active',
+          email_status: 'sent',
+          email_error: null,
+          verified_at: now.toISOString(),
+          approved_at: now.toISOString(),
+          rejected_at: null,
+          issued_at: now.toISOString(),
+          expires_at: now.toISOString(),
+          verified_by: 'admin@cheyuthafoundation.org',
+          created_at: now.toISOString(),
+        },
+      ],
+      { rangeLabel: 'Last 7 Days (Weekly)', startDate: weekAgo, endDate: now }
+    );
+
+    assert.ok(Buffer.isBuffer(buf));
+    assert.ok(buf.length > 2000);
+    // XLSX is a ZIP archive starting with PK\x03\x04
+    assert.equal(buf[0], 0x50);
+    assert.equal(buf[1], 0x4b);
+    const unzipped = unzipSync(new Uint8Array(buf));
+    const workbookXml = strFromU8(unzipped['xl/workbook.xml']);
+    assert.ok(workbookXml.includes('Summary'));
+    assert.ok(workbookXml.includes('Applications'));
+    const allXml = Object.values(unzipped).map((v) => strFromU8(v)).join('\n');
+    assert.ok(allXml.includes("'=SUM(A1:A2)"));
+    assert.ok(allXml.includes('APP26-XLS001'));
+    assert.ok(allXml.includes('NIMS'));
+    assert.ok(allXml.includes('Dr. Rao'));
+
+    const emptyBuf = await buildWeeklyReportWorkbook([], {
+      rangeLabel: 'Last 7 Days (Weekly)',
+      startDate: weekAgo,
+      endDate: now,
+    });
+    assert.equal(emptyBuf[0], 0x50);
+    assert.equal(emptyBuf[1], 0x4b);
   });
 });

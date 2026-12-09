@@ -402,6 +402,33 @@
   color: var(--brand-primary);
 }
 
+.btnReport {
+  padding: 10px 16px;
+  background: var(--brand-primary);
+  border: 1.5px solid var(--brand-primary);
+  border-radius: var(--radius-sm);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btnReport:hover:not(:disabled) {
+  background: var(--brand-primary-hover);
+  border-color: var(--brand-primary-hover);
+}
+
+.btnReport:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 /* ── TABLE ──────────────────────────────────── */
 .tableWrap {
   background: var(--bg-surface);
@@ -1036,6 +1063,11 @@
   }
 
   .btnRefresh {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+
+  .btnReport {
     grid-column: 1 / -1;
     justify-content: center;
   }
