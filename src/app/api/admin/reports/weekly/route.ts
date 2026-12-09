@@ -99,6 +99,8 @@ export async function GET(request: NextRequest) {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': String(workbookBuffer.byteLength),
+        'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, max-age=0',
       },
     });

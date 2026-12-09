@@ -291,19 +291,26 @@ export function AdminDashboard() {
         throw new Error(errPayload.error || 'Failed to generate Excel report');
       }
 
-      const blob = await res.blob();
+      const arrayBuffer = await res.arrayBuffer();
+      const blob = new Blob([arrayBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
       const disposition = res.headers.get('content-disposition') || '';
-      const nameMatch = disposition.match(/filename="([^"]+)"/i);
-      const filename = nameMatch?.[1] || `cheyutha-weekly-report-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const nameMatch = disposition.match(/filename="?([^";]+)"?/i);
+      const rawName =
+        nameMatch?.[1]?.trim() ||
+        `cheyutha-weekly-report-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const filename = rawName.toLowerCase().endsWith('.xlsx') ? rawName : `${rawName}.xlsx`;
 
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
+      link.style.display = 'none';
       link.href = objectUrl;
       link.download = filename;
       document.body.appendChild(link);
       link.click();
-      link.remove();
-      URL.revokeObjectURL(objectUrl);
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
 
       showToast('Weekly Excel report downloaded!', 'success');
     } catch (e) {

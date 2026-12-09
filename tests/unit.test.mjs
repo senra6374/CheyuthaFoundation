@@ -251,13 +251,18 @@ describe('weekly Excel report generator', () => {
     assert.equal(buf[1], 0x4b);
     const unzipped = unzipSync(new Uint8Array(buf));
     const workbookXml = strFromU8(unzipped['xl/workbook.xml']);
-    assert.ok(workbookXml.includes('Summary'));
+    assert.ok(workbookXml.includes('Executive Summary'));
+    assert.ok(workbookXml.includes('Daily Breakdown'));
+    assert.ok(workbookXml.includes('Hospitals &amp; Doctors'));
     assert.ok(workbookXml.includes('Applications'));
     const allXml = Object.values(unzipped).map((v) => strFromU8(v)).join('\n');
     assert.ok(allXml.includes("'=SUM(A1:A2)"));
     assert.ok(allXml.includes('APP26-XLS001'));
     assert.ok(allXml.includes('NIMS'));
     assert.ok(allXml.includes('Dr. Rao'));
+    assert.equal(allXml.includes('Active Cards'), false);
+    assert.equal(allXml.includes('Total Applications'), false);
+    assert.equal(allXml.includes('Expires On'), false);
 
     const emptyBuf = await buildWeeklyReportWorkbook([], {
       rangeLabel: 'Last 7 Days (Weekly)',
