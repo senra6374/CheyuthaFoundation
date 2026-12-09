@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -68,7 +67,6 @@ function generateApplicationId(): string {
 }
 
 export function RegistrationForm() {
-  const router = useRouter();
   const cardTopRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const aadharInputRef = useRef<HTMLInputElement>(null);
@@ -221,7 +219,6 @@ export function RegistrationForm() {
       );
       return;
     }
-    router.prefetch('/success');
     setStep(3);
     scrollToTop();
   };
@@ -344,7 +341,7 @@ export function RegistrationForm() {
         email: data.email,
         emailStatus: payload.emailSent ? 'sent' : 'failed',
       });
-      router.push(`/success?${params.toString()}`);
+      window.location.assign(`/success?${params.toString()}`);
     } catch (err) {
       console.error('Submission error:', err);
       const message = err instanceof Error ? err.message : String(err);
