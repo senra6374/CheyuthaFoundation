@@ -28,10 +28,6 @@ export function CardPreviewModal({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setSide('front');
-    setPhotoUrl(null);
-    setPdfUrl(null);
-    setStatusMsg(null);
     if (!member) return;
 
     let cancelled = false;
@@ -72,6 +68,15 @@ export function CardPreviewModal({
       cancelled = true;
     };
   }, [member, getToken]);
+
+  useEffect(() => {
+    if (!member) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !regenerating) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [member, regenerating, onClose]);
 
   if (!member) return null;
 
@@ -136,7 +141,15 @@ export function CardPreviewModal({
   };
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
+    <div
+      className={styles.modalOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Membership Card Preview"
+      onClick={() => {
+        if (!regenerating) onClose();
+      }}
+    >
       <div
         className={styles.modal}
         style={{ maxWidth: 960 }}

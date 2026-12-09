@@ -81,6 +81,7 @@ export function AdminDashboard() {
   const [imagePreview, setImagePreview] = useState<{ title: string; url: string } | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const pendingCardJobsRef = useRef(0);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -89,46 +90,57 @@ export function AdminDashboard() {
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
   const getFreshToken = useCallback(async (): Promise<string> => {
     return getValidAdminToken();
   }, []);
 
+  const fetchMembers = useCallback(async () => {
+    const token = await getFreshToken();
+    const params = new URLSearchParams();
+    if (paymentFilter) params.set('paymentStatus', paymentFilter);
+    if (membershipFilter) params.set('membershipStatus', membershipFilter);
+
+    const res = await fetch(`/api/admin/applications?${params.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (res.status === 401) {
+      clearStoredAdminSession();
+      router.replace('/admin/login');
+      return null;
+    }
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      members?: Member[];
+      error?: string;
+    };
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || 'Failed to load applications');
+    }
+    return payload.members || [];
+  }, [paymentFilter, membershipFilter, getFreshToken, router]);
+
   const loadMembers = useCallback(async () => {
     setLoading(true);
     try {
-      const token = await getFreshToken();
-      const params = new URLSearchParams();
-      if (paymentFilter) params.set('paymentStatus', paymentFilter);
-      if (membershipFilter) params.set('membershipStatus', membershipFilter);
-
-      const res = await fetch(`/api/admin/applications?${params.toString()}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (res.status === 401) {
-        clearStoredAdminSession();
-        router.replace('/admin/login');
-        return;
+      const rows = await fetchMembers();
+      if (rows !== null) {
+        setMembers(rows);
+        setCurrentPage(1);
       }
-      const payload = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        members?: Member[];
-        error?: string;
-      };
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || 'Failed to load applications');
-      }
-      setMembers(payload.members || []);
-      setCurrentPage(1);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg.toLowerCase().includes('session expired')) {
@@ -140,7 +152,7 @@ export function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [paymentFilter, membershipFilter, getFreshToken, showToast, router]);
+  }, [fetchMembers, showToast, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -167,8 +179,30 @@ export function AdminDashboard() {
 
   useEffect(() => {
     if (!authChecked) return;
-    void loadMembers();
-  }, [authChecked, loadMembers]);
+    let cancelled = false;
+    fetchMembers()
+      .then((rows) => {
+        if (cancelled || rows === null) return;
+        setMembers(rows);
+        setCurrentPage(1);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        if (msg.toLowerCase().includes('session expired')) {
+          router.replace('/admin/login');
+          return;
+        }
+        showToast('Failed to load: ' + msg, 'error');
+        setMembers([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authChecked, fetchMembers, showToast, router]);
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -197,11 +231,14 @@ export function AdminDashboard() {
       if (!dateFilter) return true;
       if (!m.created_at) return false;
 
+      const createdMs = Date.parse(m.created_at);
+      if (!Number.isFinite(createdMs)) return false;
+
       if (dateFilter === '7d') {
-        return nowMs - Date.parse(m.created_at) <= sevenDaysMs;
+        return nowMs - createdMs <= sevenDaysMs;
       }
       if (dateFilter === '30d') {
-        return nowMs - Date.parse(m.created_at) <= thirtyDaysMs;
+        return nowMs - createdMs <= thirtyDaysMs;
       }
 
       const created = new Date(m.created_at);
@@ -519,9 +556,9 @@ export function AdminDashboard() {
           <h2>Admin Configuration Error</h2>
           <p>{configError}</p>
           <p style={{ fontSize: '0.85rem', marginTop: 8 }}>
-            Ensure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{' '}
-            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> (or <code>SUPABASE_URL</code> /{' '}
-            <code>SUPABASE_ANON_KEY</code>) are set in Vercel Environment Variables, then redeploy.
+            Ensure <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> (plus{' '}
+            <code>SUPABASE_SERVICE_ROLE_KEY</code> if RLS is restricted) are configured in Vercel
+            Environment Variables and that your Supabase project is active, then redeploy.
           </p>
           <Link href="/" className={styles.btnPublicSite} style={{ marginTop: 14, display: 'inline-block' }}>
             Return to Home
@@ -664,6 +701,7 @@ export function AdminDashboard() {
 
       {reviewingMember && (
         <ReviewApplicationModal
+          key={reviewingMember.id}
           member={reviewingMember}
           getToken={getFreshToken}
           onClose={() => setReviewingMember(null)}
@@ -675,6 +713,7 @@ export function AdminDashboard() {
 
       {previewingCardMember && (
         <CardPreviewModal
+          key={previewingCardMember.id}
           member={previewingCardMember}
           getToken={getFreshToken}
           onClose={() => setPreviewingCardMember(null)}
@@ -684,6 +723,7 @@ export function AdminDashboard() {
 
       {editingMember && (
         <EditMemberModal
+          key={editingMember.id}
           member={editingMember}
           onClose={() => setEditingMember(null)}
           onSave={handleSaveEdit}

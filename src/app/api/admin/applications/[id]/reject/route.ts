@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import {
   createServerSupabaseClient,
+  getPublicOrigin,
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
 import { sendPaymentRejectedEmail } from '@/lib/server/mailer';
@@ -57,7 +58,7 @@ export async function POST(
     }
 
     const applicationId = member.application_id || member.member_id || id;
-    const resubmitUrl = `${request.nextUrl.origin}/status?id=${encodeURIComponent(applicationId)}`;
+    const resubmitUrl = `${getPublicOrigin(request)}/status?id=${encodeURIComponent(applicationId)}`;
 
     const mailConfigured = Boolean(
       (process.env.GMAIL_USER || '').trim() &&

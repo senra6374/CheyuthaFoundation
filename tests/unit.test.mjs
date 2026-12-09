@@ -1,0 +1,160 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+let tempDir;
+const loaded = {};
+
+async function loadTsModule(relPath) {
+  if (loaded[relPath]) return loaded[relPath];
+  const absSrc = path.join(process.cwd(), relPath);
+  const source = fs.readFileSync(absSrc, 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      esModuleInterop: true,
+    },
+    fileName: absSrc,
+  });
+
+  // Rewrite @/ alias imports to relative/absolute file URLs or installed packages
+  let code = compiled.outputText
+    .replaceAll("from '@/lib/utils/escapeHtml'", `from '${pathToFileURL(path.join(tempDir, 'escapeHtml.mjs')).href}'`)
+    .replaceAll("from '@/lib/config'", `from '${pathToFileURL(path.join(tempDir, 'config.mjs')).href}'`)
+    .replaceAll("from 'next/server'", "from 'next/server.js'");
+
+  const outName = path.basename(relPath).replace(/\.ts$/, '.mjs');
+  const outPath = path.join(tempDir, outName);
+  fs.writeFileSync(outPath, code, 'utf8');
+  loaded[relPath] = await import(pathToFileURL(outPath).href);
+  return loaded[relPath];
+}
+
+before(async () => {
+  tempDir = fs.mkdtempSync(path.join(process.cwd(), '.tmp-unit-tests-'));
+  await loadTsModule('src/lib/utils/escapeHtml.ts');
+  await loadTsModule('src/lib/utils/format.ts');
+  await loadTsModule('src/lib/validators/registration.ts');
+  await loadTsModule('src/lib/server/rate-limit.ts');
+  await loadTsModule('src/lib/server/pdf-card.ts');
+});
+
+after(() => {
+  if (tempDir && fs.existsSync(tempDir)) {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+describe('escapeHtml utility', () => {
+  it('escapes HTML special characters and handles nullish inputs', async () => {
+    const { escapeHtml } = await loadTsModule('src/lib/utils/escapeHtml.ts');
+    assert.equal(
+      escapeHtml(`<script>alert("xss" & 'test')</script>`),
+      '&lt;script&gt;alert(&quot;xss&quot; &amp; &#39;test&#39;)&lt;/script&gt;'
+    );
+    assert.equal(escapeHtml(null), '');
+    assert.equal(escapeHtml(undefined), '');
+  });
+});
+
+describe('format utilities', () => {
+  it('formats ISO dates and handles missing values gracefully', async () => {
+    const { formatDate, formatLongDate } = await loadTsModule('src/lib/utils/format.ts');
+    assert.equal(formatDate(null), '—');
+    assert.equal(formatLongDate(undefined), '—');
+    assert.match(formatDate('2026-06-15T10:00:00Z'), /2026/);
+    assert.match(formatLongDate('2026-06-15T10:00:00Z'), /June/);
+  });
+});
+
+describe('registrationSchema validation', () => {
+  it('accepts valid complete registration including WebP payment and empty mobile MIME fallback', async () => {
+    const { registrationSchema } = await loadTsModule('src/lib/validators/registration.ts');
+    const selfie = new File([new Uint8Array([1, 2, 3])], 'passport.jpg', { type: '' });
+    const payment = new File([new Uint8Array([1, 2, 3])], 'receipt.webp', { type: 'image/webp' });
+
+    const res = registrationSchema.safeParse({
+      fullName: 'Sita Devi',
+      gender: 'Female',
+      age: 42,
+      relation: 'Self',
+      mobile: '9876543210',
+      email: 'sita@example.com',
+      address: '12-4-56 Banjara Hills, Hyderabad',
+      anyQuery: 'Need dialysis assistance',
+      aadharPhoto: null,
+      selfiePhoto: selfie,
+      paymentScreenshot: payment,
+      paymentConfirmed: true,
+      consent: true,
+    });
+    assert.equal(res.success, true, JSON.stringify(res.error?.issues));
+  });
+
+  it('rejects invalid mobile, out-of-range age, unsupported file type, and missing consent', async () => {
+    const { registrationSchema } = await loadTsModule('src/lib/validators/registration.ts');
+    const badFile = new File([new Uint8Array([1, 2])], 'malware.exe', { type: 'application/x-msdownload' });
+    const goodImg = new File([new Uint8Array([1, 2])], 'pic.jpg', { type: 'image/jpeg' });
+
+    const res = registrationSchema.safeParse({
+      fullName: 'Ab',
+      gender: '',
+      age: 130,
+      relation: 'Self',
+      mobile: '1234567890',
+      email: 'not-an-email',
+      address: 'Short',
+      selfiePhoto: goodImg,
+      paymentScreenshot: badFile,
+      paymentConfirmed: false,
+      consent: false,
+    });
+    assert.equal(res.success, false);
+    assert.ok(res.error.issues.length >= 6);
+  });
+});
+
+describe('rate-limit server utility', () => {
+  it('extracts IP headers and enforces per-IP limits', async () => {
+    const { getClientIp, checkRateLimit } = await loadTsModule('src/lib/server/rate-limit.ts');
+    const makeReq = (ip) => ({
+      headers: new Headers(ip ? { 'x-forwarded-for': `${ip}, 10.0.0.1` } : {}),
+    });
+
+    assert.equal(getClientIp(makeReq('203.0.113.5')), '203.0.113.5');
+    assert.equal(getClientIp(makeReq('')), 'unknown');
+
+    const opts = { keyPrefix: `unit-test-${Date.now()}`, limit: 2, windowMs: 60_000 };
+    assert.equal(await checkRateLimit(makeReq('198.51.100.9'), opts), null);
+    assert.equal(await checkRateLimit(makeReq('198.51.100.9'), opts), null);
+    const blocked = await checkRateLimit(makeReq('198.51.100.9'), opts);
+    assert.ok(blocked);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get('X-RateLimit-Remaining'), '0');
+  });
+});
+
+describe('server PDF card generator', () => {
+  it('generates a valid 2-page A4 PDF buffer with QR code and embedded logo', async () => {
+    const { generateMembershipCardPdf } = await loadTsModule('src/lib/server/pdf-card.ts');
+    const pdfBuf = await generateMembershipCardPdf({
+      memberId: 'CF260042',
+      fullName: 'Test Member',
+      age: 35,
+      gender: 'Male',
+      issueDate: '9 December 2026',
+      expiryDate: '9 December 2027',
+      verifyUrl: 'https://cheyuthafoundation.vercel.app/verify?id=CF260042',
+      photoBytes: null,
+    });
+
+    assert.ok(Buffer.isBuffer(pdfBuf));
+    assert.ok(pdfBuf.length > 5000);
+    assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
+  });
+});

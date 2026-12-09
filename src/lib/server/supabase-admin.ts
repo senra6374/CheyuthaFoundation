@@ -45,6 +45,15 @@ export function isSupabaseNetworkError(err: unknown): boolean {
   );
 }
 
+export function getPublicOrigin(request: NextRequest): string {
+  const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const fwdProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+  if (fwdHost) {
+    return `${fwdProto}://${fwdHost}`;
+  }
+  return request.nextUrl.origin;
+}
+
 export function createServerSupabaseClient(accessToken?: string): SupabaseClient {
   const { url, key } = getServerSupabaseConfig();
   const hasServiceRole = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim());

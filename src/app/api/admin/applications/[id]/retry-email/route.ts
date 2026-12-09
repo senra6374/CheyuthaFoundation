@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   createServerSupabaseClient,
+  getPublicOrigin,
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
 import {
@@ -34,7 +35,7 @@ export async function POST(
     }
 
     const applicationId = member.application_id || member.member_id || id;
-    const statusUrl = `${request.nextUrl.origin}/status?id=${encodeURIComponent(applicationId)}`;
+    const statusUrl = `${getPublicOrigin(request)}/status?id=${encodeURIComponent(applicationId)}`;
 
     if (member.membership_status === 'approved' && member.card_pdf_path) {
       const [{ data: pdfBlob, error: dlErr }, { data: signedData }] = await Promise.all([
@@ -46,13 +47,21 @@ export async function POST(
       }
       const pdfBuffer = Buffer.from(await pdfBlob.arrayBuffer());
 
+      const issueIso = member.issued_at || member.created_at;
+      let expiryIso = member.expires_at;
+      if (!expiryIso && issueIso) {
+        const d = new Date(issueIso);
+        d.setFullYear(d.getFullYear() + 1);
+        expiryIso = d.toISOString();
+      }
+
       await sendPaymentApprovedCardEmail({
         fullName: member.full_name,
         email: member.email,
         memberId: member.member_id,
         applicationId,
-        issueDate: formatLongDate(member.issued_at || member.created_at),
-        expiryDate: formatLongDate(member.expires_at),
+        issueDate: formatLongDate(issueIso),
+        expiryDate: formatLongDate(expiryIso),
         pdfBuffer,
         cardDownloadUrl: signedData?.signedUrl,
       });

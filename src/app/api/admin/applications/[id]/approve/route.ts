@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   createServerSupabaseClient,
+  getPublicOrigin,
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
 import { generateMembershipCardPdf } from '@/lib/server/pdf-card';
@@ -67,14 +68,18 @@ export async function POST(
       });
     }
 
-    const memberId: string = member.member_id || generatedId;
+    let memberId: string = member.member_id || generatedId;
     const now = new Date();
     const expiry = new Date(now);
     expiry.setFullYear(expiry.getFullYear() + 1);
 
     if (body.deferPdf) {
-      const [{ error: updateErr }, signedSelfieRes] = await Promise.all([
-        supabase
+      let updateErr: { code?: string; message: string } | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0 && !member.member_id) {
+          memberId = await generateNextMemberId(supabase);
+        }
+        const res = await supabase
           .from('members')
           .update({
             member_id: memberId,
@@ -90,15 +95,19 @@ export async function POST(
             rejected_at: null,
             updated_at: now.toISOString(),
           })
-          .eq('id', id),
-        !body.skipPhotoUrl && member.selfie_path
-          ? supabase.storage.from('selfie').createSignedUrl(member.selfie_path, 300)
-          : Promise.resolve({ data: null }),
-      ]);
+          .eq('id', id);
+        updateErr = res.error;
+        if (!updateErr || updateErr.code !== '23505' || member.member_id) break;
+      }
 
       if (updateErr) {
         throw new Error(`Database update failed: ${updateErr.message}`);
       }
+
+      const signedSelfieRes =
+        !body.skipPhotoUrl && member.selfie_path
+          ? await supabase.storage.from('selfie').createSignedUrl(member.selfie_path, 300)
+          : { data: null };
 
       return NextResponse.json({
         ok: true,
@@ -122,7 +131,7 @@ export async function POST(
 
     const issueDateStr = formatLongDate(now.toISOString());
     const expiryDateStr = formatLongDate(expiry.toISOString());
-    const verifyUrl = `${request.nextUrl.origin}/verify?id=${encodeURIComponent(memberId)}`;
+    const verifyUrl = `${getPublicOrigin(request)}/verify?id=${encodeURIComponent(memberId)}`;
 
     const pdfBuffer = await generateMembershipCardPdf({
       memberId,

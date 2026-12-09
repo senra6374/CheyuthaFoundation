@@ -10,6 +10,14 @@ const ALLOWED_BUCKETS = new Set<string>([
 ]);
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
+const SAFE_PATH_REGEX = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/;
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]);
 
 export async function POST(request: NextRequest) {
   const rateLimited = await checkRateLimit(request, {
@@ -29,7 +37,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Invalid storage bucket.' }, { status: 400 });
     }
 
-    if (!path || path.includes('..') || path.startsWith('/')) {
+    if (!path || path.includes('..') || path.startsWith('/') || !SAFE_PATH_REGEX.test(path)) {
       return NextResponse.json({ ok: false, error: 'Invalid storage path.' }, { status: 400 });
     }
 
@@ -44,12 +52,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const contentType = (file.type || '').toLowerCase();
+    if (contentType && !ALLOWED_MIME_TYPES.has(contentType)) {
+      return NextResponse.json(
+        { ok: false, error: 'Unsupported file type.' },
+        { status: 400 }
+      );
+    }
+
     const buffer = Buffer.from(await file.arrayBuffer());
-    const contentType = file.type || 'application/octet-stream';
+    const uploadType = contentType || (path.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
 
     const supabase = createServerSupabaseClient();
     const { data, error } = await supabase.storage.from(bucket).upload(path, buffer, {
-      contentType,
+      contentType: uploadType,
       upsert: true,
       cacheControl: '3600',
     });

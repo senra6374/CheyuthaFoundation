@@ -590,6 +590,7 @@ export function RegistrationForm() {
                       <textarea
                         id="anyQuery"
                         rows={2}
+                        maxLength={500}
                         placeholder="Let us know if you have any questions or need help with something specific"
                         {...register('anyQuery')}
                       />

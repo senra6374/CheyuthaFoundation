@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/unit.test.mjs",
+    "test:e2e": "node --test tests/e2e-api.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

@@ -22,8 +22,8 @@ function getAllowedOrigin(origin: string | null): string | null {
     const host = parsed.hostname;
     if (
       host === 'senra6374.github.io' ||
-      host.endsWith('.github.io') ||
-      host.endsWith('.vercel.app') ||
+      host === 'cheyuthafoundation.vercel.app' ||
+      (host.startsWith('cheyutha-foundation') && host.endsWith('.vercel.app')) ||
       host === 'localhost' ||
       host === '127.0.0.1'
     ) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Member } from '@/types/member';
 import styles from './AdminDashboard.module.css';
 
@@ -12,6 +12,15 @@ interface DeleteConfirmModalProps {
 
 export function DeleteConfirmModal({ member, onClose, onConfirm }: DeleteConfirmModalProps) {
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!member) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [member, deleting, onClose]);
 
   if (!member) return null;
 
@@ -25,7 +34,15 @@ export function DeleteConfirmModal({ member, onClose, onConfirm }: DeleteConfirm
   };
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
+    <div
+      className={styles.modalOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm Application Deletion"
+      onClick={() => {
+        if (!deleting) onClose();
+      }}
+    >
       <div className={`${styles.modal} ${styles.deleteModal}`} onClick={(e) => e.stopPropagation()}>
         <h3>Delete Application?</h3>
         <p>
@@ -34,7 +51,7 @@ export function DeleteConfirmModal({ member, onClose, onConfirm }: DeleteConfirm
           cannot be undone.
         </p>
         <div className={styles.modalActions} style={{ justifyContent: 'center' }}>
-          <button type="button" className={styles.btnCancel} onClick={onClose}>
+          <button type="button" className={styles.btnCancel} disabled={deleting} onClick={onClose}>
             Cancel
           </button>
           <button

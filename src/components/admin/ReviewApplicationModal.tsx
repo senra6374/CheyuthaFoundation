@@ -32,12 +32,6 @@ export function ReviewApplicationModal({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    setRejectMode(false);
-    setRejectionReason('');
-    setAadharUrl(null);
-    setSelfieUrl(null);
-    setPaymentUrl(null);
-
     if (!member) return;
 
     let cancelled = false;
@@ -83,6 +77,15 @@ export function ReviewApplicationModal({
     };
   }, [member, getToken]);
 
+  useEffect(() => {
+    if (!member) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [member, submitting, onClose]);
+
   if (!member) return null;
 
   const isPaymentPdf = Boolean(
@@ -118,7 +121,15 @@ export function ReviewApplicationModal({
   };
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
+    <div
+      className={styles.modalOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Review Membership Application"
+      onClick={() => {
+        if (!submitting) onClose();
+      }}
+    >
       <div
         className={styles.modal}
         style={{ maxWidth: 740 }}

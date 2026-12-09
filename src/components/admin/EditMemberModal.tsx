@@ -23,45 +23,69 @@ interface EditMemberModalProps {
 }
 
 export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProps) {
-  const [fullName, setFullName] = useState('');
-  const [gender, setGender] = useState('Male');
-  const [age, setAge] = useState('');
-  const [mobile, setMobile] = useState('');
-  const [email, setEmail] = useState('');
-  const [relation, setRelation] = useState('');
-  const [status, setStatus] = useState<MemberStatus>('active');
-  const [address, setAddress] = useState('');
-  const [anyQuery, setAnyQuery] = useState('');
+  const [fullName, setFullName] = useState(member?.full_name || '');
+  const [gender, setGender] = useState(member?.gender || 'Male');
+  const [age, setAge] = useState(member?.age ? String(member.age) : '');
+  const [mobile, setMobile] = useState(member?.mobile_number || '');
+  const [email, setEmail] = useState(member?.email || '');
+  const [relation, setRelation] = useState(member?.relation || '');
+  const [status, setStatus] = useState<MemberStatus>(member?.status || 'active');
+  const [address, setAddress] = useState(member?.address || '');
+  const [anyQuery, setAnyQuery] = useState(member?.any_query || '');
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (member) {
-      setFullName(member.full_name || '');
-      setGender(member.gender || 'Male');
-      setAge(member.age ? String(member.age) : '');
-      setMobile(member.mobile_number || '');
-      setEmail(member.email || '');
-      setRelation(member.relation || '');
-      setStatus(member.status || 'active');
-      setAddress(member.address || '');
-      setAnyQuery(member.any_query || '');
-    }
-  }, [member]);
+    if (!member) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [member, saving, onClose]);
 
   if (!member) return null;
 
   const handleSave = async () => {
+    const trimmedName = fullName.trim();
+    const trimmedMobile = mobile.trim();
+    const trimmedEmail = email.trim();
+    const trimmedAddress = address.trim();
+    const parsedAge = age.trim() ? Number(age.trim()) : null;
+
+    if (trimmedName.length < 2) {
+      setFormError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(trimmedMobile)) {
+      setFormError('Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFormError('Enter a valid email address.');
+      return;
+    }
+    if (parsedAge !== null && (!Number.isInteger(parsedAge) || parsedAge < 1 || parsedAge > 120)) {
+      setFormError('Age must be between 1 and 120.');
+      return;
+    }
+    if (trimmedAddress.length < 5) {
+      setFormError('Please enter a valid address.');
+      return;
+    }
+
+    setFormError(null);
     setSaving(true);
     try {
       await onSave(member.id, {
-        full_name: fullName.trim(),
+        full_name: trimmedName,
         gender,
-        age: parseInt(age, 10) || null,
-        mobile_number: mobile.trim(),
-        email: email.trim(),
+        age: parsedAge,
+        mobile_number: trimmedMobile,
+        email: trimmedEmail,
         relation: relation.trim(),
         status,
-        address: address.trim(),
+        address: trimmedAddress,
         any_query: anyQuery.trim() || null,
         updated_at: new Date().toISOString(),
       });
@@ -71,7 +95,15 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
   };
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
+    <div
+      className={styles.modalOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit Member"
+      onClick={() => {
+        if (!saving) onClose();
+      }}
+    >
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <h3>✏️ Edit Member</h3>
         <div className={styles.formGrid}>
@@ -125,11 +157,16 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
           </div>
           <div className={styles.full}>
             <label>Any Query / Notes</label>
-            <textarea value={anyQuery} onChange={(e) => setAnyQuery(e.target.value)} />
+            <textarea maxLength={500} value={anyQuery} onChange={(e) => setAnyQuery(e.target.value)} />
           </div>
         </div>
+        {formError && (
+          <div className={styles.loginError} role="alert" style={{ marginTop: 12 }}>
+            {formError}
+          </div>
+        )}
         <div className={styles.modalActions}>
-          <button type="button" className={styles.btnCancel} onClick={onClose}>
+          <button type="button" className={styles.btnCancel} disabled={saving} onClick={onClose}>
             Cancel
           </button>
           <button

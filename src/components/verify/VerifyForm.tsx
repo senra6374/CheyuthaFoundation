@@ -26,51 +26,52 @@ const EXAMPLE_IDS = ['CF260000', 'CF269998', 'CF269999'];
 
 export function VerifyForm() {
   const searchParams = useSearchParams();
-  const [memberIdInput, setMemberIdInput] = useState('');
+  const initialId = searchParams?.get('id') || '';
+  const [memberIdInput, setMemberIdInput] = useState(initialId);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<VerifyState>({ kind: 'idle' });
+
+  const resolveVerification = useCallback(async (rawId: string): Promise<VerifyState> => {
+    if (!rawId) {
+      return { kind: 'error', message: 'Please enter a Member ID.' };
+    }
+    if (rawId.startsWith('APP')) {
+      return { kind: 'app_id_hint', id: rawId };
+    }
+    if (!/^CF\d{6,}$/.test(rawId)) {
+      return {
+        kind: 'error',
+        message: 'Invalid format. Member IDs look like CF260000.',
+      };
+    }
+
+    const res = await fetch(`/api/public/verify?id=${encodeURIComponent(rawId)}`);
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      member?: VerifiedMember | null;
+      error?: string;
+    };
+
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || 'Verification failed');
+    }
+    if (!payload.member) {
+      return { kind: 'not_found', id: rawId };
+    }
+    return { kind: 'found', member: payload.member };
+  }, []);
 
   const doVerify = useCallback(
     async (overrideId?: string) => {
       const rawId = (overrideId ?? memberIdInput).trim().toUpperCase();
-
-      if (!rawId) {
-        setResult({ kind: 'error', message: 'Please enter a Member ID.' });
-        return;
-      }
-
-      if (rawId.startsWith('APP')) {
-        setResult({ kind: 'app_id_hint', id: rawId });
-        return;
-      }
-
-      if (!/^CF\d{6,}$/.test(rawId)) {
-        setResult({
-          kind: 'error',
-          message: 'Invalid format. Member IDs look like CF260000.',
-        });
+      if (!rawId || rawId.startsWith('APP') || !/^CF\d{6,}$/.test(rawId)) {
+        setResult(await resolveVerification(rawId));
         return;
       }
 
       setLoading(true);
       try {
-        const res = await fetch(`/api/public/verify?id=${encodeURIComponent(rawId)}`);
-        const payload = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          member?: VerifiedMember | null;
-          error?: string;
-        };
-
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Verification failed');
-        }
-
-        if (!payload.member) {
-          setResult({ kind: 'not_found', id: rawId });
-          return;
-        }
-
-        setResult({ kind: 'found', member: payload.member });
+        setResult(await resolveVerification(rawId));
       } catch (err) {
         console.error('Verify error:', err);
         const msg = err instanceof Error ? err.message : String(err);
@@ -79,17 +80,30 @@ export function VerifyForm() {
         setLoading(false);
       }
     },
-    [memberIdInput]
+    [memberIdInput, resolveVerification]
   );
 
   useEffect(() => {
-    const urlId = searchParams?.get('id');
-    if (urlId) {
-      setMemberIdInput(urlId);
-      doVerify(urlId);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+    const urlId = searchParams?.get('id')?.trim().toUpperCase();
+    if (!urlId) return;
+    let cancelled = false;
+    resolveVerification(urlId)
+      .then((nextState) => {
+        if (!cancelled) {
+          setMemberIdInput(urlId);
+          setResult(nextState);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setResult({ kind: 'error', message: `Verification failed: ${msg}` });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, resolveVerification]);
 
   return (
     <div className={styles.splitLayout}>

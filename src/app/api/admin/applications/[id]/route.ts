@@ -6,6 +6,8 @@ import {
 import { CONFIG } from '@/lib/config';
 
 const ALLOWED_STATUSES = new Set(['active', 'inactive']);
+const MOBILE_REGEX = /^[6-9]\d{9}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function PATCH(
   request: NextRequest,
@@ -32,13 +34,24 @@ export async function PATCH(
     const relation = String(body.relation || '').trim();
     const status = String(body.status || '').trim();
     const address = String(body.address || '').trim();
-    const anyQuery = body.any_query ? String(body.any_query).trim() : null;
+    const anyQuery = body.any_query ? String(body.any_query).trim().slice(0, 500) : null;
 
     if (fullName.length < 2 || !gender || !mobileNumber || !email || !address) {
       return NextResponse.json(
         { ok: false, error: 'Name, gender, mobile, email, and address are required.' },
         { status: 400 }
       );
+    }
+
+    if (!MOBILE_REGEX.test(mobileNumber)) {
+      return NextResponse.json(
+        { ok: false, error: 'Enter a valid 10-digit Indian mobile number.' },
+        { status: 400 }
+      );
+    }
+
+    if (!EMAIL_REGEX.test(email)) {
+      return NextResponse.json({ ok: false, error: 'Enter a valid email address.' }, { status: 400 });
     }
 
     if (age !== null && (!Number.isInteger(age) || age < 1 || age > 120)) {

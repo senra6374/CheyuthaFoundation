@@ -26,8 +26,9 @@ function isAllowedPaymentFile(file: File): boolean {
 
 export function StatusTracker() {
   const searchParams = useSearchParams();
-  const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(false);
+  const initialId = searchParams?.get('id') || '';
+  const [query, setQuery] = useState(initialId);
+  const [loading, setLoading] = useState(Boolean(initialId));
   const [member, setMember] = useState<Member | null>(null);
   const [cardUrl, setCardUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -35,6 +36,21 @@ export function StatusTracker() {
   const [resubmitFile, setResubmitFile] = useState<File | null>(null);
   const [resubmitting, setResubmitting] = useState(false);
   const [resubmitSuccess, setResubmitSuccess] = useState<string | null>(null);
+
+  const fetchStatus = useCallback(async (rawInput: string) => {
+    const res = await fetch(`/api/public/status?q=${encodeURIComponent(rawInput)}`);
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      member?: Member | null;
+      cardUrl?: string | null;
+      error?: string;
+    };
+
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || 'Lookup failed');
+    }
+    return payload;
+  }, []);
 
   const lookupApplication = useCallback(
     async (override?: string) => {
@@ -53,18 +69,7 @@ export function StatusTracker() {
       setCardUrl(null);
 
       try {
-        const res = await fetch(`/api/public/status?q=${encodeURIComponent(raw)}`);
-        const payload = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          member?: Member | null;
-          cardUrl?: string | null;
-          error?: string;
-        };
-
-        if (!res.ok || !payload.ok) {
-          throw new Error(payload.error || 'Lookup failed');
-        }
-
+        const payload = await fetchStatus(raw);
         if (!payload.member) {
           setMember(null);
           setErrorMsg(`No membership application found for "${raw}".`);
@@ -81,17 +86,42 @@ export function StatusTracker() {
         setLoading(false);
       }
     },
-    [query]
+    [query, fetchStatus]
   );
 
   useEffect(() => {
-    const id = searchParams?.get('id');
-    if (id) {
-      setQuery(id);
-      lookupApplication(id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+    const id = searchParams?.get('id')?.trim();
+    if (!id) return;
+    let cancelled = false;
+    fetchStatus(id)
+      .then((payload) => {
+        if (cancelled) return;
+        setQuery(id);
+        setErrorMsg(null);
+        setResubmitSuccess(null);
+        if (!payload.member) {
+          setMember(null);
+          setCardUrl(null);
+          setErrorMsg(`No membership application found for "${id}".`);
+        } else {
+          setMember(payload.member);
+          setCardUrl(payload.cardUrl || null);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMsg(`Lookup failed: ${msg}`);
+        setMember(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, fetchStatus]);
 
   const handleResubmit = async () => {
     if (!member || !member.application_id || !resubmitFile) return;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import {
   createServerSupabaseClient,
+  getPublicOrigin,
   verifyAdminRequest,
 } from '@/lib/server/supabase-admin';
 import { generateMembershipCardPdf } from '@/lib/server/pdf-card';
@@ -72,7 +73,7 @@ export async function POST(
 
     const issueDateStr = formatLongDate(issueIso);
     const expiryDateStr = formatLongDate(expiryIso);
-    const verifyUrl = `${request.nextUrl.origin}/verify?id=${encodeURIComponent(member.member_id)}`;
+    const verifyUrl = `${getPublicOrigin(request)}/verify?id=${encodeURIComponent(member.member_id)}`;
 
     let pdfBuffer: Uint8Array | Buffer;
     if (pdfFileBlob) {
