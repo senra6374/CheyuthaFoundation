@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, RefreshCw, FileSpreadsheet } from 'lucide-react';
+import { Search, RefreshCw, FileSpreadsheet, BellRing } from 'lucide-react';
 import { CONFIG, type MembershipPlanId } from '@/lib/config';
-import { getMembershipStateSummary } from '@/lib/renewal';
+import {
+  classifyExpiryReminderCandidate,
+  getMembershipStateSummary,
+} from '@/lib/renewal';
 import { formatLongDate } from '@/lib/utils/format';
 import { clearStoredAdminSession, getValidAdminToken, logoutAdmin } from '@/lib/admin-auth';
 import type { Member, MemberUpdate } from '@/types/member';
@@ -86,6 +89,7 @@ export function AdminDashboard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [downloadingReport, setDownloadingReport] = useState(false);
+  const [sendingReminders, setSendingReminders] = useState(false);
 
   const [reviewingMember, setReviewingMember] = useState<Member | null>(null);
   const [previewingCardMember, setPreviewingCardMember] = useState<Member | null>(null);
@@ -288,6 +292,15 @@ export function AdminDashboard() {
       return true;
     });
   }, [members, searchQuery, cardStateFilter, dateFilter, customDate]);
+
+  const dueReminderCount = useMemo(() => {
+    const now = new Date();
+    let count = 0;
+    for (const m of members) {
+      if (classifyExpiryReminderCandidate(m, 30, now)) count++;
+    }
+    return count;
+  }, [members]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -664,6 +677,82 @@ export function AdminDashboard() {
     }
   };
 
+  const handleSendBatchReminders = async () => {
+    if (sendingReminders) return;
+    setSendingReminders(true);
+    try {
+      const token = await getFreshToken();
+      const res = await fetch('/api/cron/renewal-reminders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ daysBefore: 30 }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sentCount?: number;
+        failedCount?: number;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Could not send renewal reminders.');
+      }
+      const sent = payload.sentCount || 0;
+      const failed = payload.failedCount || 0;
+      showToast(
+        sent > 0
+          ? `Sent ${sent} renewal reminder email(s)${failed ? ` (${failed} failed)` : ''}.`
+          : 'No members currently due for an expiry reminder.',
+        failed > 0 && sent === 0 ? 'error' : 'success'
+      );
+      await loadMembers();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Reminder dispatch failed: ' + msg, 'error');
+    } finally {
+      setSendingReminders(false);
+    }
+  };
+
+  const handleSendSingleReminder = async (member: Member) => {
+    try {
+      const token = await getFreshToken();
+      const res = await fetch(`/api/admin/applications/${member.id}/remind-renewal`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        stage?: 'expiring_soon' | 'expired';
+        sentAt?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || 'Could not send reminder email.');
+      }
+      if (payload.sentAt) {
+        const sentAt = payload.sentAt;
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.id === member.id
+              ? payload.stage === 'expired'
+                ? { ...m, renewal_reminder_expired_sent_at: sentAt }
+                : { ...m, renewal_reminder_30d_sent_at: sentAt }
+              : m
+          )
+        );
+      }
+      showToast(`Renewal reminder email sent to ${member.email}.`, 'success');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast('Reminder failed: ' + msg, 'error');
+    }
+  };
+
   const handleRejectApplication = async (member: Member, reason: string) => {
     try {
       const token = await getFreshToken();
@@ -925,6 +1014,26 @@ export function AdminDashboard() {
           </button>
         </div>
 
+        {dueReminderCount > 0 && (
+          <div className={styles.reminderBanner} role="status">
+            <div className={styles.reminderBannerText}>
+              <BellRing size={16} aria-hidden="true" />
+              <span>
+                <strong>{dueReminderCount}</strong> member{dueReminderCount === 1 ? '' : 's'}{' '}
+                expiring within 30 days or already expired need a renewal reminder email.
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.btnReminder}
+              disabled={sendingReminders}
+              onClick={handleSendBatchReminders}
+            >
+              {sendingReminders ? 'Sending Reminders…' : 'Send Renewal Reminders'}
+            </button>
+          </div>
+        )}
+
         <MembersTable
           members={filteredMembers}
           loading={loading}
@@ -956,6 +1065,7 @@ export function AdminDashboard() {
           onRetryEmail={handleRetryEmail}
           onRenewApprove={handleApproveRenewal}
           onRenewReject={handleRejectRenewal}
+          onSendRenewalReminder={handleSendSingleReminder}
         />
       )}
 

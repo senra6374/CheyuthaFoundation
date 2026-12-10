@@ -27,6 +27,7 @@ async function loadTsModule(relPath) {
   let code = compiled.outputText
     .replaceAll("from '@/lib/utils/escapeHtml'", `from '${pathToFileURL(path.join(tempDir, 'escapeHtml.mjs')).href}'`)
     .replaceAll("from '@/lib/config'", `from '${pathToFileURL(path.join(tempDir, 'config.mjs')).href}'`)
+    .replaceAll("from '@/lib/server/supabase-admin'", `from '${pathToFileURL(path.join(tempDir, 'supabase-admin.mjs')).href}'`)
     .replaceAll("from 'next/server'", "from 'next/server.js'");
 
   const outName = path.basename(relPath).replace(/\.ts$/, '.mjs');
@@ -41,9 +42,11 @@ before(async () => {
   await loadTsModule('src/lib/utils/escapeHtml.ts');
   await loadTsModule('src/lib/utils/format.ts');
   await loadTsModule('src/lib/validators/registration.ts');
+  await loadTsModule('src/lib/server/supabase-admin.ts');
   await loadTsModule('src/lib/server/rate-limit.ts');
   await loadTsModule('src/lib/server/pdf-card.ts');
   await loadTsModule('src/lib/renewal.ts');
+  await loadTsModule('src/lib/server/email-otp.ts');
   await loadTsModule('src/lib/server/mailer.ts');
   await loadTsModule('src/lib/server/excel-report.ts');
 });
@@ -324,5 +327,131 @@ describe('membership renewal state and date calculation', () => {
     const freshFromInactive = calculateRenewalDates(inactiveMember, 1, now);
     assert.equal(freshFromInactive.extendedFromExisting, false);
     assert.equal(freshFromInactive.expiresAt.slice(0, 10), '2027-12-09');
+
+    const { classifyExpiryReminderCandidate } = await loadTsModule('src/lib/renewal.ts');
+    const dueSoon = {
+      ...activeFuture,
+      email: 'member@example.com',
+      expires_at: '2026-12-20T00:00:00.000Z',
+    };
+    assert.equal(classifyExpiryReminderCandidate(dueSoon, 30, now)?.stage, 'expiring_soon');
+    assert.equal(
+      classifyExpiryReminderCandidate({ ...dueSoon, renewal_reminder_30d_sent_at: '2026-12-01T00:00:00.000Z' }, 30, now),
+      null
+    );
+    assert.equal(
+      classifyExpiryReminderCandidate({ ...dueSoon, renewal_status: 'pending_review' }, 30, now),
+      null
+    );
+    assert.equal(
+      classifyExpiryReminderCandidate({ ...expiredMember, email: 'member@example.com' }, 30, now)?.stage,
+      'expired'
+    );
+  });
+});
+
+describe('hardened HMAC email OTP utility', () => {
+  it('enforces dedicated OTP_SECRET without falling back to Supabase keys', async () => {
+    const prevOtp = process.env.OTP_SECRET;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevPubAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const prevSvc = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    try {
+      delete process.env.OTP_SECRET;
+      process.env.SUPABASE_ANON_KEY = 'anon-should-never-work';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'pub-anon-should-never-work';
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-should-never-work';
+
+      const { getOtpSecret } = await loadTsModule('src/lib/server/email-otp.ts');
+      assert.throws(() => getOtpSecret(), /OTP_SECRET/);
+
+      process.env.OTP_SECRET = 'short';
+      assert.throws(() => getOtpSecret(), /OTP_SECRET/);
+
+      process.env.OTP_SECRET = 'a'.repeat(32);
+      assert.equal(getOtpSecret().length, 32);
+    } finally {
+      if (prevOtp === undefined) delete process.env.OTP_SECRET;
+      else process.env.OTP_SECRET = prevOtp;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+      if (prevPubAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevPubAnon;
+      if (prevSvc === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSvc;
+    }
+  });
+
+  it('generates CSPRNG 6-digit OTPs, binds HMAC hashes cleanly, and validates verification tokens', async () => {
+    const prevKey = process.env.OTP_SECRET;
+    process.env.OTP_SECRET = 'unit-test-dedicated-otp-secret-32c';
+    try {
+      const {
+        OTP_LENGTH,
+        OTP_EXPIRY_MINUTES,
+        MAX_OTP_ATTEMPTS,
+        RESEND_COOLDOWN_SECONDS,
+        MAX_EMAIL_REQUESTS_PER_HOUR,
+        VERIFIED_TOKEN_EXPIRY_MINUTES,
+        generateSecureOtp,
+        computeOtpHmac,
+        timingSafeEqualHex,
+        createVerificationCredential,
+        parseAndVerifyVerificationToken,
+        maskEmail,
+      } = await loadTsModule('src/lib/server/email-otp.ts');
+
+      assert.equal(OTP_LENGTH, 6);
+      assert.equal(OTP_EXPIRY_MINUTES, 5);
+      assert.equal(MAX_OTP_ATTEMPTS, 5);
+      assert.equal(RESEND_COOLDOWN_SECONDS, 60);
+      assert.equal(MAX_EMAIL_REQUESTS_PER_HOUR, 3);
+      assert.equal(VERIFIED_TOKEN_EXPIRY_MINUTES, 15);
+
+      const seen = new Set();
+      for (let i = 0; i < 20; i++) {
+        const otp = generateSecureOtp();
+        assert.match(otp, /^\d{6}$/);
+        const num = Number(otp);
+        assert.ok(num >= 100000 && num <= 999999);
+        seen.add(otp);
+      }
+      assert.ok(seen.size > 15, 'OTP values should be randomly distributed');
+
+      const challengeId = '11111111-1111-4111-8111-111111111111';
+      const otp = '482913';
+      const h1 = computeOtpHmac(challengeId, 'User@Example.COM ', otp);
+      const h2 = computeOtpHmac(challengeId, 'user@example.com', otp);
+      const hWrongOtp = computeOtpHmac(challengeId, 'user@example.com', '000000');
+      const hWrongChallenge = computeOtpHmac('22222222-2222-4222-8222-222222222222', 'user@example.com', otp);
+      const hWrongEmail = computeOtpHmac(challengeId, 'other@example.com', otp);
+
+      assert.equal(timingSafeEqualHex(h1, h2), true);
+      assert.equal(timingSafeEqualHex(h1, hWrongOtp), false);
+      assert.equal(timingSafeEqualHex(h1, hWrongChallenge), false);
+      assert.equal(timingSafeEqualHex(h1, hWrongEmail), false);
+      assert.equal(timingSafeEqualHex('not-hex', h1), false);
+
+      const verificationId = '33333333-3333-4333-8333-333333333333';
+      const cred = createVerificationCredential(verificationId, 'User@Example.com');
+      assert.ok(cred.verificationToken.startsWith(`${verificationId}.`));
+      assert.ok(cred.tokenHash.length === 64);
+
+      const okParsed = parseAndVerifyVerificationToken(cred.verificationToken, 'user@example.com');
+      assert.equal(okParsed.ok, true);
+      if (okParsed.ok) {
+        assert.equal(okParsed.verificationId, verificationId);
+        assert.equal(okParsed.tokenHash, cred.tokenHash);
+      }
+
+      assert.equal(parseAndVerifyVerificationToken(cred.verificationToken, 'other@example.com').ok, false);
+      assert.equal(parseAndVerifyVerificationToken(`${cred.verificationToken}00`, 'user@example.com').ok, false);
+      assert.equal(parseAndVerifyVerificationToken('invalid', 'user@example.com').ok, false);
+
+      assert.equal(maskEmail('ravi.kumar@gmail.com'), 'ra*****@gmail.com');
+    } finally {
+      if (prevKey === undefined) delete process.env.OTP_SECRET;
+      else process.env.OTP_SECRET = prevKey;
+    }
   });
 });

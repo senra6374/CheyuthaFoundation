@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CONFIG, MEMBERSHIP_PLANS, resolveMembershipPlan } from '@/lib/config';
 import { CustomSelect, type SelectOption } from '@/components/ui/CustomSelect';
+import { EmailOtpVerification } from './EmailOtpVerification';
 import {
   registrationSchema,
   type RegistrationFormValues,
@@ -79,6 +80,10 @@ export function RegistrationForm() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
 
+  const [emailVerifiedToken, setEmailVerifiedToken] = useState<string | null>(null);
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+  const [otpGateError, setOtpGateError] = useState<string | null>(null);
+
   const [aadharPreview, setAadharPreview] = useState<string | null>(null);
   const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
   const [paymentPreview, setPaymentPreview] = useState<string | null>(null);
@@ -117,6 +122,10 @@ export function RegistrationForm() {
   const formValues = useWatch({ control });
   const selectedPlan = resolveMembershipPlan(formValues.membershipPlan);
   const formattedFee = selectedPlan.amount.toLocaleString('en-IN');
+  const normalizedEmailInput = String(formValues.email || '').trim().toLowerCase();
+  const isEmailVerified = Boolean(
+    emailVerifiedToken && verifiedEmail && verifiedEmail === normalizedEmailInput
+  );
 
   const scrollToTop = () => {
     cardTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -212,6 +221,12 @@ export function RegistrationForm() {
       setGlobalError('Please complete all required personal & document fields before continuing.');
       return;
     }
+    if (!isEmailVerified) {
+      setOtpGateError('Please verify your email address with the 6-digit OTP first.');
+      setGlobalError('Please verify your email address via OTP before continuing to payment.');
+      return;
+    }
+    setOtpGateError(null);
     setStep(2);
     scrollToTop();
   };
@@ -251,6 +266,11 @@ export function RegistrationForm() {
 
   const onSubmit = async (data: RegistrationFormValues) => {
     if (isSubmitting) return;
+    if (!emailVerifiedToken || !isEmailVerified) {
+      setGlobalError('Your email verification is missing or expired. Please verify via OTP on Step 1.');
+      setStep(1);
+      return;
+    }
     setIsSubmitting(true);
     setGlobalError(null);
 
@@ -286,6 +306,7 @@ export function RegistrationForm() {
         fd.append('relation', data.relation);
         fd.append('mobile', data.mobile);
         fd.append('email', data.email);
+        fd.append('emailVerifiedToken', emailVerifiedToken);
         fd.append('address', data.address);
         fd.append('anyQuery', data.anyQuery || '');
         fd.append('hospitalName', data.hospitalName || '');
@@ -326,6 +347,7 @@ export function RegistrationForm() {
             relation: data.relation,
             mobile: data.mobile,
             email: data.email,
+            emailVerifiedToken,
             address: data.address,
             anyQuery: data.anyQuery || '',
             hospitalName: data.hospitalName || '',
@@ -342,12 +364,26 @@ export function RegistrationForm() {
 
       const payload = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        success?: boolean;
+        code?: string;
+        message?: string;
         error?: string;
         emailSent?: boolean;
       };
 
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || 'Application submission failed');
+      if (!res.ok || (!payload.ok && !payload.success)) {
+        if (
+          payload.code === 'VERIFICATION_EXPIRED' ||
+          payload.code === 'VERIFICATION_ALREADY_USED' ||
+          payload.code === 'INVALID_VERIFICATION' ||
+          payload.code === 'EMAIL_MISMATCH'
+        ) {
+          setEmailVerifiedToken(null);
+          setVerifiedEmail(null);
+          setOtpGateError(payload.message || payload.error || 'Please verify your email again.');
+          setStep(1);
+        }
+        throw new Error(payload.message || payload.error || 'Application submission failed');
       }
 
       const submittedPlan = resolveMembershipPlan(data.membershipPlan);
@@ -563,23 +599,25 @@ export function RegistrationForm() {
                         {errors.mobile?.message || ''}
                       </span>
                     </div>
-                    <div className={styles.formGroup}>
-                      <label htmlFor="email">
-                        Email Address <span className={styles.req}>*</span>
-                      </label>
-                      <input
-                        id="email"
-                        type="email"
-                        autoComplete="email"
-                        placeholder="your@email.com"
-                        aria-invalid={Boolean(errors.email)}
-                        className={errors.email ? styles.inputError : ''}
-                        {...register('email')}
-                      />
-                      <span className={styles.errorMsg} role="alert">
-                        {errors.email?.message || ''}
-                      </span>
-                    </div>
+                    <EmailOtpVerification
+                      emailValue={String(formValues.email || '')}
+                      fullNameValue={String(formValues.fullName || '')}
+                      emailError={errors.email?.message}
+                      registerEmail={register('email')}
+                      onTriggerEmailValidation={() => trigger('email')}
+                      isEmailVerified={isEmailVerified}
+                      onVerified={(token, vEmail) => {
+                        setEmailVerifiedToken(token);
+                        setVerifiedEmail(vEmail);
+                        setOtpGateError(null);
+                        setGlobalError(null);
+                      }}
+                      onResetVerification={() => {
+                        setEmailVerifiedToken(null);
+                        setVerifiedEmail(null);
+                      }}
+                      externalError={otpGateError}
+                    />
                   </div>
 
                   <div className={styles.formRow}>
@@ -1038,7 +1076,12 @@ export function RegistrationForm() {
                     </div>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Email</span>
-                      <span className={styles.reviewVal}>{formValues.email}</span>
+                      <span className={styles.reviewVal}>
+                        {formValues.email}{' '}
+                        {isEmailVerified && (
+                          <span className={styles.reviewVerifiedTag}>Verified</span>
+                        )}
+                      </span>
                     </div>
                     <div className={styles.reviewRow}>
                       <span className={styles.reviewKey}>Address</span>

@@ -606,3 +606,141 @@ export async function sendRenewalRejectedEmail(params: {
     text,
   });
 }
+
+export async function sendEmailOtpCodeEmail(params: {
+  email: string;
+  fullName?: string;
+  otp: string;
+  expiresMinutes?: number;
+}): Promise<string | null> {
+  const name = (params.fullName || '').trim() || 'Applicant';
+  const safeName = escapeHtml(name);
+  const safeOtp = escapeHtml(params.otp);
+  const mins = params.expiresMinutes ?? 5;
+  const subject = 'Verify Your Email - Cheyutha Foundation';
+
+  const html = wrapEmailHtml(
+    subject,
+    `
+    <p>Dear ${safeName},</p>
+    <p>This one-time verification code was requested for your <strong>Cheyutha Foundation</strong> membership registration.</p>
+    <div style="background: #ebf4f5; border: 1px solid #c6dfe3; border-radius: 10px; padding: 20px 16px; margin: 18px 0; text-align: center;">
+      <div style="font-size: 11.5px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.1em; color: #3e505b; margin-bottom: 8px;">
+        Your 6-Digit Verification Code
+      </div>
+      <div style="font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #0b4f5c; line-height: 1.2;">
+        ${safeOtp}
+      </div>
+      <div style="font-size: 12.5px; color: #0e6b7d; font-weight: bold; margin-top: 10px;">
+        Expires in ${mins} minutes
+      </div>
+    </div>
+    <p style="font-size: 13.5px; color: #3e505b; margin: 12px 0;">
+      <strong>Security notice:</strong> Never share this verification code with anyone. Cheyutha Foundation staff will never ask you for your OTP by phone or message.
+    </p>
+    <p style="font-size: 12.5px; color: #56667a; margin: 0;">
+      If you did not request this registration code, you can safely ignore this email.
+    </p>`
+  );
+
+  const text = [
+    'Cheyutha Foundation for Organ Transplants',
+    '',
+    `Dear ${name},`,
+    '',
+    'This verification code was requested for your Cheyutha Foundation membership registration.',
+    '',
+    `Your 6-digit verification code: ${params.otp}`,
+    `Validity: ${mins} minutes`,
+    '',
+    'Security notice: Do not share this OTP with anyone. Cheyutha Foundation staff will never ask you for this code.',
+    'If you did not request this code, you can safely ignore this email.',
+    '',
+    'Helpline: 8328605200 | www.cfotindia.org',
+  ].join('\n');
+
+  return dispatchMail({
+    to: params.email,
+    toName: name,
+    subject,
+    html,
+    text,
+  });
+}
+
+export async function sendRenewalReminderEmail(params: {
+  fullName: string;
+  email: string;
+  memberId: string;
+  expiryDate: string;
+  renewUrl: string;
+  stage: 'expiring_soon' | 'expired';
+  daysRemaining?: number | null;
+}): Promise<string | null> {
+  const safeName = escapeHtml(params.fullName);
+  const safeMemberId = escapeHtml(params.memberId);
+  const safeExpiry = escapeHtml(params.expiryDate);
+  const safeRenewUrl = escapeHtml(params.renewUrl);
+  const isExpired = params.stage === 'expired';
+  const daysLeft = Math.max(0, Number(params.daysRemaining ?? 0));
+
+  const subject = isExpired
+    ? `Membership Expired – Renew Your Health Card (${params.memberId})`
+    : `Membership Renewal Reminder – Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'} (${params.memberId})`;
+
+  const bannerColors = isExpired
+    ? 'background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;'
+    : 'background: #fffbeb; border: 1px solid #fde68a; color: #92400e;';
+
+  const headlineMsg = isExpired
+    ? `Your Cheyutha Foundation membership card (<strong>${safeMemberId}</strong>) expired on <strong>${safeExpiry}</strong>.`
+    : `Your Cheyutha Foundation membership card (<strong>${safeMemberId}</strong>) is scheduled to expire in <strong>${daysLeft} day${daysLeft === 1 ? '' : 's'}</strong> on <strong>${safeExpiry}</strong>.`;
+
+  const html = wrapEmailHtml(
+    subject,
+    `
+    <p>Dear ${safeName},</p>
+    <p>${headlineMsg}</p>
+    <div style="${bannerColors} border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
+      <p style="margin: 4px 0;"><strong>Membership ID:</strong> ${safeMemberId}</p>
+      <p style="margin: 4px 0;"><strong>Expiry Date:</strong> ${safeExpiry}</p>
+      <p style="margin: 4px 0;"><strong>Renewal Options:</strong> 1 Year (₹250) or 10 Years (₹1,000)</p>
+    </div>
+    <p>Renewing before or shortly after expiry ensures uninterrupted access to foundation health card support services. Renewing early automatically extends your new validity from your current expiry date so no days are lost.</p>
+    <p style="margin: 20px 0;">
+      <a href="${safeRenewUrl}" style="display: inline-block; background-color: #0b4f5c; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 22px; border-radius: 6px;">
+        Renew Membership Now
+      </a>
+    </p>
+    <p style="font-size: 13px; color: #56667a;">
+      Direct renewal link: <a href="${safeRenewUrl}" style="color: #0e6b7d;">${safeRenewUrl}</a>
+    </p>`
+  );
+
+  const text = [
+    'Cheyutha Foundation for Organ Transplants',
+    '',
+    `Dear ${params.fullName},`,
+    '',
+    isExpired
+      ? `Your Cheyutha Foundation membership card (${params.memberId}) expired on ${params.expiryDate}.`
+      : `Your Cheyutha Foundation membership card (${params.memberId}) expires in ${daysLeft} day(s) on ${params.expiryDate}.`,
+    '',
+    `Membership ID: ${params.memberId}`,
+    `Expiry Date: ${params.expiryDate}`,
+    'Renewal Plans: 1 Year (Rs. 250) or 10 Years (Rs. 1,000)',
+    '',
+    'Renew now to keep your membership benefits active:',
+    params.renewUrl,
+    '',
+    'Helpline: 8328605200 | www.cfotindia.org',
+  ].join('\n');
+
+  return dispatchMail({
+    to: params.email,
+    toName: params.fullName,
+    subject,
+    html,
+    text,
+  });
+}

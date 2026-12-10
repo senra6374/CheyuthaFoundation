@@ -162,6 +162,8 @@ export async function POST(
       renewal_plan_years: null,
       renewal_amount: null,
       renewal_rejection_reason: null,
+      renewal_reminder_30d_sent_at: null,
+      renewal_reminder_expired_sent_at: null,
       rejection_reason: null,
       rejected_at: null,
       updated_at: nowIso,

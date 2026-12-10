@@ -45,6 +45,8 @@ export interface Member {
   renewal_rejection_reason?: string | null;
   last_renewed_at?: string | null;
   renewal_count?: number | null;
+  renewal_reminder_30d_sent_at?: string | null;
+  renewal_reminder_expired_sent_at?: string | null;
   created_at: string;
   updated_at?: string | null;
 }

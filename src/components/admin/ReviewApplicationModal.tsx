@@ -26,6 +26,7 @@ interface ReviewApplicationModalProps {
     cachedPhotoUrl?: string | null
   ) => Promise<void>;
   onRenewReject: (member: Member, reason: string) => Promise<void>;
+  onSendRenewalReminder?: (member: Member) => Promise<void>;
 }
 
 export function ReviewApplicationModal({
@@ -37,6 +38,7 @@ export function ReviewApplicationModal({
   onRetryEmail,
   onRenewApprove,
   onRenewReject,
+  onSendRenewalReminder,
 }: ReviewApplicationModalProps) {
   const [aadharUrl, setAadharUrl] = useState<string | null>(null);
   const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
@@ -159,6 +161,16 @@ export function ReviewApplicationModal({
     setSubmitting(true);
     try {
       await onRenewReject(member, rejectionReason.trim());
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSendReminder = async () => {
+    if (!onSendRenewalReminder) return;
+    setSubmitting(true);
+    try {
+      await onSendRenewalReminder(member);
     } finally {
       setSubmitting(false);
     }
@@ -516,6 +528,14 @@ export function ReviewApplicationModal({
                 New expiry: <strong>{formatLongDate(renewalPreview.expiresAt)}</strong>
               </span>
             </div>
+
+            {(member.renewal_reminder_30d_sent_at || member.renewal_reminder_expired_sent_at) && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', marginTop: 8 }}>
+                {member.renewal_reminder_expired_sent_at
+                  ? `Expired reminder sent: ${formatDate(member.renewal_reminder_expired_sent_at)}`
+                  : `Expiring-soon reminder sent: ${formatDate(member.renewal_reminder_30d_sent_at)}`}
+              </div>
+            )}
           </div>
         )}
 
@@ -549,6 +569,25 @@ export function ReviewApplicationModal({
           >
             <Mail size={14} /> Retry Email
           </button>
+
+          {isApprovedMember &&
+            onSendRenewalReminder &&
+            !hasPendingRenewal &&
+            !rejectMode &&
+            Boolean(member.email) &&
+            (stateSummary?.isExpired ||
+              stateSummary?.isExpiringSoon ||
+              stateSummary?.isInactive) && (
+              <button
+                type="button"
+                className={styles.btnCancel}
+                disabled={submitting}
+                onClick={handleSendReminder}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <Mail size={14} /> Send Renewal Reminder
+              </button>
+            )}
 
           {!isApprovedMember && !rejectMode && (
             <button

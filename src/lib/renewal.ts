@@ -150,3 +150,51 @@ export function calculateRenewalDates(
     extendedFromExisting: canExtendExisting,
   };
 }
+
+export interface ExpiryReminderDecision {
+  stage: 'expiring_soon' | 'expired';
+  daysRemaining: number | null;
+  expiryIso: string | null;
+}
+
+export function classifyExpiryReminderCandidate(
+  member: Partial<Member>,
+  daysBefore = 30,
+  nowInput: Date = new Date()
+): ExpiryReminderDecision | null {
+  if (
+    member.membership_status !== 'approved' ||
+    !member.member_id ||
+    !(member.email || '').trim() ||
+    member.renewal_status === 'pending_review'
+  ) {
+    return null;
+  }
+
+  const summary = getMembershipStateSummary(member, nowInput);
+  const expiryIso = resolveEffectiveExpiryIso(member);
+
+  if (summary.isExpired || summary.isInactive) {
+    if (member.renewal_reminder_expired_sent_at) return null;
+    return {
+      stage: 'expired',
+      daysRemaining: summary.daysRemaining,
+      expiryIso,
+    };
+  }
+
+  if (
+    summary.daysRemaining !== null &&
+    summary.daysRemaining > 0 &&
+    summary.daysRemaining <= daysBefore
+  ) {
+    if (member.renewal_reminder_30d_sent_at) return null;
+    return {
+      stage: 'expiring_soon',
+      daysRemaining: summary.daysRemaining,
+      expiryIso,
+    };
+  }
+
+  return null;
+}

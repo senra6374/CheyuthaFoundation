@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 
@@ -16,9 +17,82 @@ const ADMIN_TOKEN = 'mock-admin-access-token';
 const ADMIN_REFRESH = 'mock-admin-refresh-token';
 
 const dbRows = [];
+const otpChallenges = [];
+const emailVerifications = [];
+const rateLimits = new Map();
+const otpSecurityEvents = [];
 const storageObjects = new Map();
 let simulateMemberIdCollisionOnce = false;
 let failBucketOnce = null;
+const sentEmails = [];
+let failSmtpOnce = false;
+
+function startMockSmtp() {
+  const server = net.createServer((socket) => {
+    let stage = 'cmd';
+    let buffer = '';
+    let dataBody = '';
+    let rcpt = '';
+    socket.write('220 mock-smtp ESMTP\r\n');
+    socket.on('data', (chunk) => {
+      const text = chunk.toString('utf8');
+      if (stage === 'data') {
+        dataBody += text;
+        const endIdx = dataBody.indexOf('\r\n.\r\n');
+        if (endIdx !== -1) {
+          const msg = dataBody.slice(0, endIdx);
+          sentEmails.push({ to: rcpt, raw: msg });
+          stage = 'cmd';
+          dataBody = '';
+          socket.write('250 2.0.0 OK\r\n');
+        }
+        return;
+      }
+      buffer += text;
+      const lines = buffer.split('\r\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const upper = line.toUpperCase();
+        if (upper.startsWith('EHLO') || upper.startsWith('HELO')) {
+          socket.write('250-mock-smtp\r\n250 AUTH PLAIN LOGIN\r\n');
+        } else if (upper.startsWith('AUTH PLAIN')) {
+          socket.write('235 2.7.0 Authentication successful\r\n');
+        } else if (upper.startsWith('AUTH LOGIN')) {
+          socket.write('334 VXNlcm5hbWU6\r\n');
+        } else if (upper.startsWith('MAIL FROM')) {
+          if (failSmtpOnce) {
+            failSmtpOnce = false;
+            socket.write('451 Simulated temporary SMTP failure\r\n');
+          } else {
+            socket.write('250 2.1.0 OK\r\n');
+          }
+        } else if (upper.startsWith('RCPT TO')) {
+          rcpt = line;
+          socket.write('250 2.1.5 OK\r\n');
+        } else if (upper === 'DATA') {
+          stage = 'data';
+          dataBody = '';
+          socket.write('354 Start mail input\r\n');
+        } else if (upper === 'QUIT') {
+          socket.write('221 Bye\r\n');
+          socket.end();
+        } else if (/^[A-Za-z0-9+/=]+$/.test(line.trim())) {
+          if (line.trim() === Buffer.from('test').toString('base64') && !upper.includes(' ')) {
+            socket.write('235 2.7.0 OK\r\n');
+          } else {
+            socket.write('334 UGFzc3dvcmQ6\r\n');
+          }
+        } else {
+          socket.write('250 OK\r\n');
+        }
+      }
+    });
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }));
+  });
+}
 
 function parseBody(req) {
   return new Promise((resolve, reject) => {
@@ -165,6 +239,229 @@ function startMockSupabase() {
       }
     }
 
+    if (path.startsWith('/rest/v1/rpc/') && method === 'POST') {
+      const rpcName = path.slice('/rest/v1/rpc/'.length);
+      const args = JSON.parse((await parseBody(req)).toString('utf8') || '{}');
+      const nowMs = Date.now();
+
+      if (rpcName === 'check_and_increment_rate_limit') {
+        const key = String(args.p_key || '');
+        const limit = Number(args.p_limit || 10);
+        const windowMs = Number(args.p_window_ms || 60000);
+        const existing = rateLimits.get(key);
+        let next;
+        if (!existing || existing.resetAt <= nowMs) {
+          next = { count: 1, resetAt: nowMs + windowMs };
+        } else {
+          next = { count: existing.count + 1, resetAt: existing.resetAt };
+        }
+        rateLimits.set(key, next);
+        return sendJson(res, 200, [
+          {
+            allowed: next.count <= limit,
+            remaining: Math.max(0, limit - next.count),
+            retry_after_sec: Math.max(1, Math.ceil((next.resetAt - nowMs) / 1000)),
+          },
+        ]);
+      }
+
+      if (rpcName === 'issue_email_otp_challenge') {
+        const email = String(args.p_email || '');
+        const cooldownSec = Number(args.p_cooldown_seconds || 60);
+        const hourlyLimit = Number(args.p_hourly_limit || 3);
+        const ttlSec = Number(args.p_ttl_seconds || 300);
+        const maxAttempts = Number(args.p_max_attempts || 5);
+
+        const emailChallenges = otpChallenges
+          .filter((c) => c.email === email)
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+        if (emailChallenges.length > 0) {
+          const latest = emailChallenges[0];
+          const cooldownEnd = latest.lastSentAtMs + cooldownSec * 1000;
+          if (cooldownEnd > nowMs) {
+            return sendJson(res, 200, [
+              {
+                status: 'COOLDOWN',
+                retry_after_sec: Math.max(1, Math.ceil((cooldownEnd - nowMs) / 1000)),
+                challenge_id: null,
+                expires_at: null,
+              },
+            ]);
+          }
+        }
+
+        const oneHourAgo = nowMs - 3600 * 1000;
+        const recent = emailChallenges.filter((c) => c.createdAtMs >= oneHourAgo);
+        if (recent.length >= hourlyLimit) {
+          const oldest = recent[recent.length - 1];
+          const waitSec = Math.max(1, Math.ceil((oldest.createdAtMs + 3600 * 1000 - nowMs) / 1000));
+          return sendJson(res, 200, [
+            {
+              status: 'HOURLY_LIMIT',
+              retry_after_sec: waitSec,
+              challenge_id: null,
+              expires_at: null,
+            },
+          ]);
+        }
+
+        for (const c of otpChallenges) {
+          if (c.email === email && !c.verifiedAtMs && !c.consumedAtMs && !c.invalidatedAtMs) {
+            c.invalidatedAtMs = nowMs;
+          }
+        }
+
+        const row = {
+          id: args.p_challenge_id,
+          email,
+          otpHash: args.p_otp_hash,
+          attempts: 0,
+          maxAttempts,
+          expiresAtMs: nowMs + ttlSec * 1000,
+          lastSentAtMs: nowMs,
+          invalidatedAtMs: null,
+          verifiedAtMs: null,
+          consumedAtMs: null,
+          createdAtMs: nowMs,
+        };
+        otpChallenges.push(row);
+        return sendJson(res, 200, [
+          {
+            status: 'OK',
+            retry_after_sec: 0,
+            challenge_id: row.id,
+            expires_at: new Date(row.expiresAtMs).toISOString(),
+          },
+        ]);
+      }
+
+      if (rpcName === 'delete_failed_otp_challenge') {
+        const idx = otpChallenges.findIndex(
+          (c) => c.id === args.p_challenge_id && !c.verifiedAtMs && !c.consumedAtMs
+        );
+        if (idx >= 0) otpChallenges.splice(idx, 1);
+        return sendJson(res, 200, null);
+      }
+
+      if (rpcName === 'claim_email_otp_attempt') {
+        const row = otpChallenges.find((c) => c.id === args.p_challenge_id);
+        if (!row) {
+          return sendJson(res, 200, [{ status: 'INVALID_CHALLENGE', otp_hash: null, attempts_remaining: 0 }]);
+        }
+        if (row.email !== args.p_email) {
+          return sendJson(res, 200, [{ status: 'EMAIL_MISMATCH', otp_hash: null, attempts_remaining: 0 }]);
+        }
+        if (row.verifiedAtMs || row.consumedAtMs) {
+          return sendJson(res, 200, [{ status: 'ALREADY_USED', otp_hash: null, attempts_remaining: 0 }]);
+        }
+        if (row.attempts >= row.maxAttempts) {
+          return sendJson(res, 200, [{ status: 'MAX_ATTEMPTS', otp_hash: null, attempts_remaining: 0 }]);
+        }
+        if (row.invalidatedAtMs) {
+          return sendJson(res, 200, [{ status: 'INVALIDATED', otp_hash: null, attempts_remaining: 0 }]);
+        }
+        if (row.expiresAtMs <= nowMs) {
+          return sendJson(res, 200, [{ status: 'EXPIRED', otp_hash: null, attempts_remaining: 0 }]);
+        }
+        row.attempts += 1;
+        return sendJson(res, 200, [
+          {
+            status: 'OK',
+            otp_hash: row.otpHash,
+            attempts_remaining: Math.max(0, row.maxAttempts - row.attempts),
+          },
+        ]);
+      }
+
+      if (rpcName === 'finalize_email_otp_verification') {
+        const row = otpChallenges.find((c) => c.id === args.p_challenge_id);
+        if (!row || row.email !== args.p_email || row.invalidatedAtMs) {
+          return sendJson(res, 200, [{ status: 'INVALID_CHALLENGE', verification_id: null, expires_at: null }]);
+        }
+        if (row.verifiedAtMs || row.consumedAtMs) {
+          return sendJson(res, 200, [{ status: 'ALREADY_USED', verification_id: null, expires_at: null }]);
+        }
+        if (row.expiresAtMs <= nowMs) {
+          return sendJson(res, 200, [{ status: 'EXPIRED', verification_id: null, expires_at: null }]);
+        }
+        row.verifiedAtMs = nowMs;
+        row.consumedAtMs = nowMs;
+        const expMs = nowMs + Number(args.p_verified_ttl_seconds || 900) * 1000;
+        emailVerifications.push({
+          id: args.p_verification_id,
+          challengeId: row.id,
+          email: row.email,
+          tokenHash: args.p_token_hash,
+          expiresAtMs: expMs,
+          consumedAtMs: null,
+          consumedApplicationId: null,
+        });
+        return sendJson(res, 200, [
+          { status: 'OK', verification_id: args.p_verification_id, expires_at: new Date(expMs).toISOString() },
+        ]);
+      }
+
+      if (rpcName === 'consume_email_verification') {
+        const vRow = emailVerifications.find((v) => v.id === args.p_verification_id);
+        if (!vRow) return sendJson(res, 200, [{ status: 'INVALID_VERIFICATION' }]);
+        if (vRow.email !== args.p_email) return sendJson(res, 200, [{ status: 'EMAIL_MISMATCH' }]);
+        if (vRow.tokenHash !== args.p_token_hash) return sendJson(res, 200, [{ status: 'INVALID_VERIFICATION' }]);
+        if (vRow.consumedAtMs) {
+          if (vRow.consumedApplicationId === args.p_application_id) {
+            return sendJson(res, 200, [{ status: 'OK' }]);
+          }
+          return sendJson(res, 200, [{ status: 'ALREADY_USED' }]);
+        }
+        if (vRow.expiresAtMs <= nowMs) return sendJson(res, 200, [{ status: 'EXPIRED' }]);
+        vRow.consumedAtMs = nowMs;
+        vRow.consumedApplicationId = args.p_application_id;
+        return sendJson(res, 200, [{ status: 'OK' }]);
+      }
+
+      if (rpcName === 'release_email_verification') {
+        const vRow = emailVerifications.find(
+          (v) => v.id === args.p_verification_id && v.consumedApplicationId === args.p_application_id
+        );
+        if (vRow) {
+          vRow.consumedAtMs = null;
+          vRow.consumedApplicationId = null;
+        }
+        return sendJson(res, 200, null);
+      }
+
+      if (rpcName === 'cleanup_expired_otp_records') {
+        const retMs = Math.max(1, Number(args.p_retention_hours || 24)) * 3600 * 1000;
+        const cutoff = nowMs - retMs;
+        let deletedV = 0;
+        let deletedC = 0;
+        for (let i = emailVerifications.length - 1; i >= 0; i--) {
+          if (emailVerifications[i].expiresAtMs < cutoff) {
+            emailVerifications.splice(i, 1);
+            deletedV++;
+          }
+        }
+        for (let i = otpChallenges.length - 1; i >= 0; i--) {
+          if (otpChallenges[i].expiresAtMs < cutoff) {
+            otpChallenges.splice(i, 1);
+            deletedC++;
+          }
+        }
+        return sendJson(res, 200, {
+          deleted_verifications: deletedV,
+          deleted_challenges: deletedC,
+          deleted_rate_limits: 0,
+          deleted_events: 0,
+        });
+      }
+    }
+
+    if (path === '/rest/v1/otp_security_events' && method === 'POST') {
+      const body = JSON.parse((await parseBody(req)).toString('utf8'));
+      otpSecurityEvents.push(...(Array.isArray(body) ? body : [body]));
+      return sendJson(res, 201, []);
+    }
+
     if (path === '/rest/v1/members') {
       const accept = req.headers.accept || '';
       const isSingleObject = accept.includes('application/vnd.pgrst.object+json');
@@ -275,6 +572,7 @@ async function waitForServer(baseUrl, timeoutMs = 15000) {
 
 describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
   let mockServer;
+  let mockSmtpServer;
   let nextProc;
   const appPort = 3205;
   const appUrl = `http://127.0.0.1:${appPort}`;
@@ -284,9 +582,53 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
   let assignedMemberId = '';
   const appId = 'APP26-E2E001';
 
+  async function verifyEmailViaOtp(email, fullName = 'Test User', clientIp = '10.0.0.1') {
+    const beforeCount = sentEmails.length;
+    const sendRes = await fetch(`${appUrl}/api/applications/otp/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vercel-forwarded-for': clientIp,
+      },
+      body: JSON.stringify({ email, fullName }),
+    });
+    const sendJson = await sendRes.json();
+    assert.equal(sendRes.status, 200, JSON.stringify(sendJson));
+    assert.equal(sendJson.success, true);
+    assert.ok(sendJson.data?.challengeId);
+    assert.equal(sendJson.data.expiresInSeconds, 300);
+    assert.equal(sendJson.data.cooldownSeconds, 60);
+    assert.ok(sentEmails.length > beforeCount, 'Expected OTP email to be delivered');
+
+    const delivered = sentEmails[sentEmails.length - 1].raw;
+    assert.match(delivered, /Subject: Verify Your Email - Cheyutha Foundation/);
+    const match = delivered.match(/Your 6-digit verification code:\s*(\d{6})/);
+    assert.ok(match, `Could not find 6-digit OTP in email:\n${delivered}`);
+    const otp = match[1];
+
+    const verifyRes = await fetch(`${appUrl}/api/applications/otp/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vercel-forwarded-for': clientIp,
+      },
+      body: JSON.stringify({ email, otp, challengeId: sendJson.data.challengeId }),
+    });
+    const verifyJson = await verifyRes.json();
+    assert.equal(verifyRes.status, 200, JSON.stringify(verifyJson));
+    assert.equal(verifyJson.success, true);
+    assert.ok(verifyJson.data?.verificationToken);
+    return {
+      verificationToken: verifyJson.data.verificationToken,
+      otp,
+      challengeId: sendJson.data.challengeId,
+    };
+  }
+
   before(async () => {
-    const started = await startMockSupabase();
+    const [started, smtpStarted] = await Promise.all([startMockSupabase(), startMockSmtp()]);
     mockServer = started.server;
+    mockSmtpServer = smtpStarted.server;
     const mockUrl = `http://127.0.0.1:${started.port}`;
 
     nextProc = spawn('npx', ['next', 'start', '-p', String(appPort)], {
@@ -298,6 +640,13 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
         SUPABASE_SERVICE_ROLE_KEY: 'mock-service-role-key',
         NEXT_PUBLIC_SUPABASE_URL: mockUrl,
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'mock-anon-key',
+        OTP_SECRET: 'e2e-dedicated-otp-secret-value-at-least-32-chars',
+        CRON_SECRET: 'e2e-cron-cleanup-secret-123',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: String(smtpStarted.port),
+        SMTP_SECURE: 'false',
+        SMTP_USER: 'test',
+        SMTP_PASS: 'test',
         GMAIL_USER: '',
         GMAIL_APP_PASSWORD: '',
       },
@@ -309,6 +658,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
   after(() => {
     nextProc?.kill('SIGTERM');
     mockServer?.close();
+    mockSmtpServer?.close();
   });
 
   it('serves all pages with security headers and noindex on /admin', async () => {
@@ -332,10 +682,12 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
       ['POST', '/api/admin/applications/123/approve'],
       ['POST', '/api/admin/applications/123/reject'],
       ['POST', '/api/admin/applications/123/renew'],
+      ['POST', '/api/admin/applications/123/remind-renewal'],
       ['POST', '/api/admin/applications/123/regenerate-card'],
       ['POST', '/api/admin/applications/123/retry-email'],
       ['POST', '/api/admin/files/signed-url'],
       ['GET', '/api/admin/reports/weekly'],
+      ['GET', '/api/cron/renewal-reminders'],
     ]) {
       const r = await fetch(`${appUrl}${p}`, { method });
       assert.equal(r.status, 401, `Expected 401 on unauth ${method} ${p}`);
@@ -356,7 +708,12 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     badMimeFd.append('file', new Blob(['#!/bin/sh'], { type: 'application/x-sh' }), 'evil.sh');
     assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: badMimeFd })).status, 400);
 
-    // Partial failure cleanup: selfie succeeds, payment-screenshots fails -> selfie must be rolled back
+    // Partial failure cleanup: selfie succeeds, payment-screenshots fails -> selfie must be rolled back AND verification must be released!
+    const { verificationToken: rollbackEmailToken } = await verifyEmailViaOtp(
+      'rollback@example.com',
+      'Rollback Test',
+      '10.0.0.2'
+    );
     failBucketOnce = 'payment-screenshots';
     const partialFd = new FormData();
     partialFd.append('applicationId', 'APP26-FAIL01');
@@ -366,6 +723,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     partialFd.append('relation', 'Self');
     partialFd.append('mobile', '9876543211');
     partialFd.append('email', 'rollback@example.com');
+    partialFd.append('verificationToken', rollbackEmailToken);
     partialFd.append('address', '10-20-30 Jubilee Hills, Hyderabad');
     partialFd.append('paymentConfirmed', 'true');
     partialFd.append('consent', 'true');
@@ -376,9 +734,147 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     const failRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: partialFd });
     assert.equal(failRes.status, 500);
     assert.equal(storageObjects.has('selfie/APP26-FAIL01/selfie.jpg'), false);
+    // Recoverable workflow: verification record was released so rollback@example.com can retry!
+    const rollbackRetryRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: partialFd });
+    assert.equal(rollbackRetryRes.status, 200);
+    const rollbackRowIdx = dbRows.findIndex((r) => r.application_id === 'APP26-FAIL01');
+    if (rollbackRowIdx >= 0) dbRows.splice(rollbackRowIdx, 1);
   });
 
-  it('submits application via multipart, handles duplicate idempotently, and looks up status', async () => {
+  it('enforces hardened OTP lifecycle: cooldown, hourly limit, attempt lock, single-use, replay block, and cleanup', async () => {
+    const testIp = '10.0.0.3';
+    const secEmail = 'security.audit@example.com';
+
+    // Invalid email -> 400 INVALID_EMAIL
+    const badEmailRes = await fetch(`${appUrl}/api/applications/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: 'not-an-email' }),
+    });
+    const badEmailJson = await badEmailRes.json();
+    assert.equal(badEmailRes.status, 400);
+    assert.equal(badEmailJson.code, 'INVALID_EMAIL');
+
+    // Issue first challenge
+    const s1 = await fetch(`${appUrl}/api/applications/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail, fullName: 'Sec Test' }),
+    });
+    const s1Json = await s1.json();
+    assert.equal(s1.status, 200);
+    const ch1 = s1Json.data.challengeId;
+
+    // Immediate/parallel resend within 60s -> 429 RESEND_COOLDOWN
+    const [cd1, cd2] = await Promise.all([
+      fetch(`${appUrl}/api/applications/otp/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+        body: JSON.stringify({ email: secEmail }),
+      }),
+      fetch(`${appUrl}/api/applications/otp/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+        body: JSON.stringify({ email: secEmail }),
+      }),
+    ]);
+    assert.equal(cd1.status, 429);
+    assert.equal(cd2.status, 429);
+    const cd1Json = await cd1.json();
+    assert.equal(cd1Json.code, 'RESEND_COOLDOWN');
+    assert.ok(cd1Json.data.retryAfterSeconds >= 1);
+
+    // Email delivery failure cleans up failed challenge
+    otpChallenges.find((c) => c.id === ch1).lastSentAtMs -= 61_000;
+    failSmtpOnce = true;
+    const mailFailRes = await fetch(`${appUrl}/api/applications/otp/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail }),
+    });
+    assert.equal(mailFailRes.status, 502);
+    assert.equal((await mailFailRes.json()).code, 'EMAIL_DELIVERY_FAILED');
+    assert.equal(otpChallenges.filter((c) => c.email === secEmail).length, 1);
+
+    // Issue second challenge -> invalidates ch1
+    const s2 = await fetch(`${appUrl}/api/applications/otp/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail }),
+    });
+    const s2Json = await s2.json();
+    assert.equal(s2.status, 200);
+    const ch2 = s2Json.data.challengeId;
+
+    // Using invalidated ch1 must fail
+    const staleTry = await fetch(`${appUrl}/api/applications/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail, otp: '123456', challengeId: ch1 }),
+    });
+    assert.equal(staleTry.status, 400);
+
+    // 5 incorrect attempts on ch2, 6th returns MAX_ATTEMPTS_EXCEEDED
+    const lastDelivered = sentEmails[sentEmails.length - 1].raw;
+    const realOtp2 = lastDelivered.match(/Your 6-digit verification code:\s*(\d{6})/)[1];
+    const wrongOtp2 = realOtp2 === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`${appUrl}/api/applications/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+        body: JSON.stringify({ email: secEmail, otp: wrongOtp2, challengeId: ch2 }),
+      });
+      assert.equal(r.status, 400);
+      assert.equal((await r.json()).code, 'INVALID_OTP');
+    }
+    const fifthTry = await fetch(`${appUrl}/api/applications/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail, otp: wrongOtp2, challengeId: ch2 }),
+    });
+    assert.equal(fifthTry.status, 429);
+    assert.equal((await fifthTry.json()).code, 'MAX_ATTEMPTS_EXCEEDED');
+
+    const sixthTryEvenCorrect = await fetch(`${appUrl}/api/applications/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail, otp: realOtp2, challengeId: ch2 }),
+    });
+    assert.equal(sixthTryEvenCorrect.status, 429);
+    assert.equal((await sixthTryEvenCorrect.json()).code, 'MAX_ATTEMPTS_EXCEEDED');
+
+    // Issue 3rd challenge after cooldown -> exceeds hourly limit on 4th
+    otpChallenges.find((c) => c.id === ch2).lastSentAtMs -= 61_000;
+    const s3 = await fetch(`${appUrl}/api/applications/otp/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail }),
+    });
+    assert.equal(s3.status, 200);
+    const ch3 = (await s3.json()).data.challengeId;
+
+    otpChallenges.find((c) => c.id === ch3).lastSentAtMs -= 61_000;
+    const s4 = await fetch(`${appUrl}/api/applications/otp/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
+      body: JSON.stringify({ email: secEmail }),
+    });
+    assert.equal(s4.status, 429);
+    assert.equal((await s4.json()).code, 'RATE_LIMIT_EXCEEDED');
+
+    // Verify cleanup endpoint rejects unauth (401) and deletes only expired records (>24h)
+    assert.equal((await fetch(`${appUrl}/api/cron/otp-cleanup`, { method: 'POST' })).status, 401);
+    otpChallenges.find((c) => c.id === ch1).expiresAtMs = Date.now() - 25 * 3600 * 1000;
+    const cleanupRes = await fetch(`${appUrl}/api/cron/otp-cleanup`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer e2e-cron-cleanup-secret-123' },
+    });
+    assert.equal(cleanupRes.status, 200);
+    const cleanupJson = await cleanupRes.json();
+    assert.equal(cleanupJson.data.deleted_challenges, 1);
+  });
+
+  it('enforces Email OTP verification, single-use consumption, submits application via multipart, and handles duplicates', async () => {
     const fd = new FormData();
     fd.append('applicationId', appId);
     fd.append('fullName', 'Ravi Kumar');
@@ -399,13 +895,57 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     fd.append('aadharFile', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'aadhar.jpg');
     fd.append('paymentFile', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
 
-    const res = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: fd });
+    // Without email OTP verification -> 400 INVALID_VERIFICATION
+    const unverifiedRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: fd });
+    assert.equal(unverifiedRes.status, 400);
+    assert.equal((await unverifiedRes.json()).code, 'INVALID_VERIFICATION');
+
+    // Verify OTP and verify single-use OTP challenge cannot be verified twice
+    const { verificationToken, otp, challengeId } = await verifyEmailViaOtp('ravi@example.com', 'Ravi Kumar', '10.0.0.4');
+    const replayOtpRes = await fetch(`${appUrl}/api/applications/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': '10.0.0.4' },
+      body: JSON.stringify({ email: 'ravi@example.com', otp, challengeId }),
+    });
+    assert.equal(replayOtpRes.status, 400);
+
+    // Verified token for a different email -> 400
+    fd.set('verificationToken', verificationToken);
+    fd.set('email', 'different@example.com');
+    const mismatchedRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: fd });
+    assert.equal(mismatchedRes.status, 400);
+
+    // Matching email + verified token -> 200
+    fd.set('email', 'ravi@example.com');
+    const res = await fetch(`${appUrl}/api/applications/submit`, {
+      method: 'POST',
+      headers: { 'x-vercel-forwarded-for': '10.0.0.5' },
+      body: fd,
+    });
     const json = await res.json();
     assert.equal(res.status, 200);
     assert.equal(json.ok, true);
+    assert.equal(json.success, true);
 
-    // Duplicate retry
-    const dupRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: fd });
+    // Reusing the same verificationToken for a DIFFERENT applicationId -> 409 VERIFICATION_ALREADY_USED
+    const replaySubmitFd = new FormData();
+    for (const [k, v] of fd.entries()) {
+      replaySubmitFd.set(k, k === 'applicationId' ? 'APP26-REPLAY' : v);
+    }
+    const replaySubmitRes = await fetch(`${appUrl}/api/applications/submit`, {
+      method: 'POST',
+      headers: { 'x-vercel-forwarded-for': '10.0.0.6' },
+      body: replaySubmitFd,
+    });
+    assert.equal(replaySubmitRes.status, 409);
+    assert.equal((await replaySubmitRes.json()).code, 'VERIFICATION_ALREADY_USED');
+
+    // Same applicationId network retry remains idempotent -> 200 duplicate: true
+    const dupRes = await fetch(`${appUrl}/api/applications/submit`, {
+      method: 'POST',
+      headers: { 'x-vercel-forwarded-for': '10.0.0.7' },
+      body: fd,
+    });
     const dupJson = await dupRes.json();
     assert.equal(dupRes.status, 200);
     assert.equal(dupJson.duplicate, true);
@@ -591,7 +1131,8 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     const expiryYear = new Date(approveJson.expiresAt).getUTCFullYear();
     assert.equal(expiryYear - issuedYear, 10);
 
-    // Regenerate card PDF
+    // Regenerate card PDF (simulate SMTP error to verify failed email tracking)
+    failSmtpOnce = true;
     const regenFd = new FormData();
     regenFd.append('pdfFile', new Blob([TINY_PDF], { type: 'application/pdf' }), 'card.pdf');
     regenFd.append('sendEmail', 'true');
@@ -603,7 +1144,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     });
     const regenJson = await regenRes.json();
     assert.equal(regenRes.status, 200);
-    assert.equal(regenJson.emailSent, false); // blank GMAIL_USER
+    assert.equal(regenJson.emailSent, false);
     const targetRow = dbRows.find((r) => r.id === memberDbId);
     assert.equal(targetRow.email_status, 'failed');
 
@@ -714,6 +1255,60 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
 
     const reactivatedCheck = await (await fetch(`${appUrl}/api/public/verify?id=${assignedMemberId}`)).json();
     assert.equal(reactivatedCheck.member.card_status, 'Active');
+
+    // Expiry reminder flow: set card expiring in 10 days -> cron dryRun -> cron send -> idempotent 0 -> single manual send -> renew clears flags
+    const memberRow = dbRows.find((r) => r.id === memberDbId);
+    memberRow.expires_at = new Date(Date.now() + 10 * 24 * 3600 * 1000).toISOString();
+
+    const dryRunRes = await fetch(`${appUrl}/api/cron/renewal-reminders?daysBefore=30&dryRun=true`, {
+      headers: { Authorization: 'Bearer e2e-cron-cleanup-secret-123' },
+    });
+    const dryRunJson = await dryRunRes.json();
+    assert.equal(dryRunRes.status, 200);
+    assert.equal(dryRunJson.dueExpiringSoon, 1);
+    assert.equal(dryRunJson.sentCount, 0);
+
+    const beforeReminderEmails = sentEmails.length;
+    const sendBatchRes = await fetch(`${appUrl}/api/cron/renewal-reminders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer e2e-cron-cleanup-secret-123',
+      },
+      body: JSON.stringify({ daysBefore: 30 }),
+    });
+    const sendBatchJson = await sendBatchRes.json();
+    assert.equal(sendBatchRes.status, 200);
+    assert.equal(sendBatchJson.sentCount, 1);
+    assert.equal(sentEmails.length, beforeReminderEmails + 1);
+    assert.match(sentEmails[sentEmails.length - 1].raw, /Membership Renewal Reminder/);
+
+    // Running batch again immediately must not double-send to the same member
+    const repeatBatchRes = await fetch(`${appUrl}/api/cron/renewal-reminders`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer e2e-cron-cleanup-secret-123' },
+      body: JSON.stringify({ daysBefore: 30 }),
+    });
+    const repeatBatchJson = await repeatBatchRes.json();
+    assert.equal(repeatBatchJson.sentCount, 0);
+
+    // Admin single-member manual reminder works and records timestamp
+    const manualRemindRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/remind-renewal`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(manualRemindRes.status, 200);
+    assert.ok(memberRow.renewal_reminder_30d_sent_at);
+
+    // Subsequent renewal approval resets reminder timestamps cleanly
+    const renewResetRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'approve', plan: '1_year' }),
+    });
+    assert.equal(renewResetRes.status, 200);
+    assert.equal(memberRow.renewal_reminder_30d_sent_at, null);
+    assert.equal(memberRow.renewal_reminder_expired_sent_at, null);
 
     // Delete & logout
     assert.equal(

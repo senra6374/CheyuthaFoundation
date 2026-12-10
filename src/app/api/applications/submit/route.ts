@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import {
   createServerSupabaseClient,
+  createServiceRoleSupabaseClient,
   getPublicOrigin,
   isSupabaseNetworkError,
+  ServerConfigError,
 } from '@/lib/server/supabase-admin';
 import { sendApplicationReceivedEmail, isMailConfigured } from '@/lib/server/mailer';
-import { checkRateLimit } from '@/lib/server/rate-limit';
+import {
+  logOtpSecurityEvent,
+  normalizeEmail,
+  parseAndVerifyVerificationToken,
+} from '@/lib/server/email-otp';
+import { getClientIp, checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG, resolveMembershipPlan } from '@/lib/config';
 
 const MOBILE_REGEX = /^[6-9]\d{9}$/;
@@ -42,6 +49,7 @@ export async function POST(request: NextRequest) {
     let paymentScreenshotPath = '';
     let paymentConfirmed = false;
     let consent = false;
+    let emailVerifiedToken = '';
 
     let selfieFile: Blob | null = null;
     let aadharFile: Blob | null = null;
@@ -64,6 +72,9 @@ export async function POST(request: NextRequest) {
       membershipPlanInput = String(fd.get('membershipPlan') || fd.get('durationYears') || '1_year').trim();
       paymentConfirmed = fd.get('paymentConfirmed') === 'true';
       consent = fd.get('consent') === 'true';
+      emailVerifiedToken = String(
+        fd.get('verificationToken') || fd.get('emailVerifiedToken') || ''
+      ).trim();
       paymentExt = String(fd.get('paymentExt') || 'jpg')
         .trim()
         .replace(/[^a-z0-9]/gi, '') || 'jpg';
@@ -100,6 +111,9 @@ export async function POST(request: NextRequest) {
       paymentScreenshotPath = String(body.paymentScreenshotPath || '').trim();
       paymentConfirmed = Boolean(body.paymentConfirmed);
       consent = Boolean(body.consent);
+      emailVerifiedToken = String(
+        body.verificationToken || body.emailVerifiedToken || ''
+      ).trim();
     }
 
     if (
@@ -134,8 +148,49 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const normalizedEmail = normalizeEmail(email);
+    const parsedVerification = parseAndVerifyVerificationToken(
+      emailVerifiedToken,
+      normalizedEmail
+    );
+    if (!parsedVerification.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: parsedVerification.code,
+          message: parsedVerification.message,
+          error: parsedVerification.message,
+        },
+        { status: parsedVerification.code === 'SERVER_CONFIGURATION_ERROR' ? 500 : 400 }
+      );
+    }
+
+    const serviceSupabase = createServiceRoleSupabaseClient();
     const supabase = createServerSupabaseClient();
+    const ip = getClientIp(request);
+
+    // Check idempotency before consuming verification token so network retries never fail cleanly
+    const { data: existingApp } = await supabase
+      .from('members')
+      .select('id')
+      .eq('application_id', applicationId)
+      .maybeSingle();
+
+    if (existingApp) {
+      return NextResponse.json({
+        ok: true,
+        success: true,
+        duplicate: true,
+        applicationId,
+        emailSent: true,
+        message: 'Application already submitted.',
+        data: { applicationId, duplicate: true },
+      });
+    }
+
     const uploadedObjects: Array<{ bucket: string; path: string }> = [];
+    let verificationConsumed = false;
 
     const cleanupUploads = async () => {
       await Promise.all(
@@ -145,8 +200,106 @@ export async function POST(request: NextRequest) {
       );
     };
 
+    const releaseVerification = async () => {
+      if (!verificationConsumed) return;
+      verificationConsumed = false;
+      try {
+        await serviceSupabase.rpc('release_email_verification', {
+          p_verification_id: parsedVerification.verificationId,
+          p_application_id: applicationId,
+        });
+      } catch {
+        // Non-fatal fallback
+      }
+    };
+
+    const { data: consumeData, error: consumeErr } = await serviceSupabase.rpc(
+      'consume_email_verification',
+      {
+        p_verification_id: parsedVerification.verificationId,
+        p_email: normalizedEmail,
+        p_token_hash: parsedVerification.tokenHash,
+        p_application_id: applicationId,
+      }
+    );
+
+    if (consumeErr) {
+      console.error('consume_email_verification RPC error:', consumeErr.message);
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'SERVER_CONFIGURATION_ERROR',
+          message: 'Unable to validate email verification right now. Please try again.',
+          error: 'Unable to validate email verification right now. Please try again.',
+        },
+        { status: 500 }
+      );
+    }
+
+    const consumeRow = Array.isArray(consumeData) ? consumeData[0] : consumeData;
+    const consumeStatus = String(consumeRow?.status || '');
+
+    if (consumeStatus === 'EMAIL_MISMATCH') {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'EMAIL_MISMATCH',
+          message: 'Email address does not match the verified email.',
+          error: 'Email address does not match the verified email.',
+        },
+        { status: 400 }
+      );
+    }
+    if (consumeStatus === 'EXPIRED') {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'VERIFICATION_EXPIRED',
+          message: 'Email verification expired. Please verify your email again.',
+          error: 'Email verification expired. Please verify your email again.',
+        },
+        { status: 400 }
+      );
+    }
+    if (consumeStatus === 'ALREADY_USED') {
+      await logOtpSecurityEvent(serviceSupabase, {
+        eventType: 'verification_replay_blocked',
+        email: normalizedEmail,
+        ipAddress: ip,
+        metadata: { verificationId: parsedVerification.verificationId, applicationId },
+      });
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'VERIFICATION_ALREADY_USED',
+          message: 'This email verification has already been used. Please verify your email again.',
+          error: 'This email verification has already been used. Please verify your email again.',
+        },
+        { status: 409 }
+      );
+    }
+    if (consumeStatus !== 'OK') {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'INVALID_VERIFICATION',
+          message: 'Invalid email verification token. Please verify your email again.',
+          error: 'Invalid email verification token. Please verify your email again.',
+        },
+        { status: 400 }
+      );
+    }
+
+    verificationConsumed = true;
+
     if (isMultipart) {
       if (!selfieFile || !paymentFile) {
+        await releaseVerification();
         return NextResponse.json(
           { ok: false, error: 'Passport photo and payment screenshot files are required.' },
           { status: 400 }
@@ -157,6 +310,7 @@ export async function POST(request: NextRequest) {
         paymentFile.size > MAX_UPLOAD_BYTES ||
         (aadharFile && aadharFile.size > MAX_UPLOAD_BYTES)
       ) {
+        await releaseVerification();
         return NextResponse.json(
           { ok: false, error: 'Uploaded files must be under 10MB.' },
           { status: 400 }
@@ -194,6 +348,7 @@ export async function POST(request: NextRequest) {
         ]);
       } catch (uploadErr) {
         await cleanupUploads();
+        await releaseVerification();
         throw uploadErr;
       }
     }
@@ -209,7 +364,7 @@ export async function POST(request: NextRequest) {
         age,
         relation,
         mobile_number: mobile,
-        email,
+        email: normalizedEmail,
         address,
         any_query: anyQuery,
         hospital_name: hospitalName,
@@ -231,14 +386,25 @@ export async function POST(request: NextRequest) {
       if (insertErr.code === '23505') {
         return NextResponse.json({
           ok: true,
+          success: true,
           duplicate: true,
           applicationId,
           emailSent: true,
+          message: 'Application already submitted.',
+          data: { applicationId, duplicate: true },
         });
       }
       await cleanupUploads();
+      await releaseVerification();
+      console.error('Database insert failed on submit:', insertErr.message);
       return NextResponse.json(
-        { ok: false, error: `Database insert failed: ${insertErr.message}` },
+        {
+          ok: false,
+          success: false,
+          code: 'SERVER_CONFIGURATION_ERROR',
+          message: 'Could not save your application right now. Please try again.',
+          error: 'Could not save your application right now. Please try again.',
+        },
         { status: 500 }
       );
     }
@@ -287,12 +453,31 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      success: true,
       applicationId,
       emailSent: mailConfigured,
       emailQueued: mailConfigured,
+      message: 'Application submitted successfully.',
+      data: {
+        applicationId,
+        emailSent: mailConfigured,
+        emailQueued: mailConfigured,
+      },
     });
   } catch (err) {
+    if (err instanceof ServerConfigError) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'SERVER_CONFIGURATION_ERROR',
+          message: err.message,
+          error: err.message,
+        },
+        { status: 500 }
+      );
+    }
     const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, success: false, error: message, message }, { status: 500 });
   }
 }

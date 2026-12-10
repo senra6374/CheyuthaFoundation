@@ -1,6 +1,14 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
 
+export class ServerConfigError extends Error {
+  readonly code = 'SERVER_CONFIGURATION_ERROR';
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServerConfigError';
+  }
+}
+
 export function getServerSupabaseConfig() {
   const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '')
     .trim()
@@ -70,6 +78,37 @@ export function createServerSupabaseClient(accessToken?: string): SupabaseClient
           },
         }
       : {}),
+  });
+}
+
+/**
+ * Strictly requires SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (never falls back to anon key).
+ * Use for locked-down server-only tables such as email_otp_challenges and email_verifications.
+ */
+export function createServiceRoleSupabaseClient(): SupabaseClient {
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/$/, '');
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+
+  if (!url || !serviceKey) {
+    throw new ServerConfigError(
+      'Server Supabase service role configuration is missing (SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY).'
+    );
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new ServerConfigError('Invalid SUPABASE_URL configuration.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new ServerConfigError('Invalid SUPABASE_URL protocol.');
+  }
+
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
