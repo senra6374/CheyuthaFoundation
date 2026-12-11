@@ -1,6 +1,6 @@
 import type { Member } from '@/types/member';
 
-export const RENEWAL_WINDOW_DAYS = 60;
+export const RENEWAL_WINDOW_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type EffectiveMembershipState =
@@ -19,8 +19,6 @@ export interface MembershipStateSummary {
   isExpiringSoon: boolean;
   isInactive: boolean;
   daysRemaining: number | null;
-  canRenew: boolean;
-  recommendRenewal: boolean;
 }
 
 export function resolveEffectiveExpiryIso(member: Partial<Member>): string | null {
@@ -51,8 +49,6 @@ export function getMembershipStateSummary(
       isExpiringSoon: false,
       isInactive: member.status === 'inactive',
       daysRemaining: null,
-      canRenew: false,
-      recommendRenewal: false,
     };
   }
 
@@ -64,7 +60,6 @@ export function getMembershipStateSummary(
   const isInactive = member.status === 'inactive';
   const isExpiringSoon =
     !isInactive && !isExpired && daysRemaining !== null && daysRemaining <= RENEWAL_WINDOW_DAYS;
-  const canRenew = Boolean(member.member_id);
 
   if (isInactive) {
     return {
@@ -75,8 +70,6 @@ export function getMembershipStateSummary(
       isExpiringSoon: false,
       isInactive: true,
       daysRemaining,
-      canRenew,
-      recommendRenewal: canRenew,
     };
   }
 
@@ -89,8 +82,6 @@ export function getMembershipStateSummary(
       isExpiringSoon: false,
       isInactive: false,
       daysRemaining,
-      canRenew,
-      recommendRenewal: canRenew,
     };
   }
 
@@ -103,8 +94,6 @@ export function getMembershipStateSummary(
       isExpiringSoon: true,
       isInactive: false,
       daysRemaining,
-      canRenew,
-      recommendRenewal: canRenew,
     };
   }
 
@@ -116,38 +105,6 @@ export function getMembershipStateSummary(
     isExpiringSoon: false,
     isInactive: false,
     daysRemaining,
-    canRenew,
-    recommendRenewal: false,
-  };
-}
-
-export function calculateRenewalDates(
-  member: Partial<Member>,
-  durationYears: number,
-  nowInput: Date = new Date()
-): {
-  issuedAt: string;
-  expiresAt: string;
-  extendedFromExisting: boolean;
-} {
-  const years = Number(durationYears) === 10 ? 10 : 1;
-  const now = new Date(nowInput.getTime());
-  const currentExpiryIso = resolveEffectiveExpiryIso(member);
-  const currentExpiryMs = currentExpiryIso ? Date.parse(currentExpiryIso) : NaN;
-
-  const canExtendExisting =
-    member.status === 'active' &&
-    Number.isFinite(currentExpiryMs) &&
-    currentExpiryMs > now.getTime();
-
-  const baseDate = canExtendExisting ? new Date(currentExpiryMs) : new Date(now.getTime());
-  const nextExpiry = new Date(baseDate.getTime());
-  nextExpiry.setFullYear(nextExpiry.getFullYear() + years);
-
-  return {
-    issuedAt: now.toISOString(),
-    expiresAt: nextExpiry.toISOString(),
-    extendedFromExisting: canExtendExisting,
   };
 }
 
@@ -165,8 +122,7 @@ export function classifyExpiryReminderCandidate(
   if (
     member.membership_status !== 'approved' ||
     !member.member_id ||
-    !(member.email || '').trim() ||
-    member.renewal_status === 'pending_review'
+    !(member.email || '').trim()
   ) {
     return null;
   }

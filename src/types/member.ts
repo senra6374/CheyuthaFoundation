@@ -2,7 +2,6 @@ export type MemberStatus = 'active' | 'inactive';
 export type EmailStatus = 'pending' | 'sent' | 'failed';
 export type PaymentStatus = 'under_review' | 'verified' | 'rejected';
 export type MembershipStatus = 'pending_approval' | 'approved' | 'rejected';
-export type RenewalStatus = 'none' | 'pending_review' | 'rejected';
 export type Gender = 'Male' | 'Female' | 'Other';
 
 export interface Member {
@@ -37,14 +36,6 @@ export interface Member {
   issued_at: string | null;
   expires_at: string | null;
   verified_by: string | null;
-  renewal_status?: RenewalStatus | null;
-  renewal_plan_years?: number | null;
-  renewal_amount?: number | null;
-  renewal_payment_path?: string | null;
-  renewal_requested_at?: string | null;
-  renewal_rejection_reason?: string | null;
-  last_renewed_at?: string | null;
-  renewal_count?: number | null;
   renewal_reminder_30d_sent_at?: string | null;
   renewal_reminder_expired_sent_at?: string | null;
   created_at: string;

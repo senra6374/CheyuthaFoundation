@@ -42,14 +42,14 @@ export async function sendSingleMemberRenewalReminder(params: {
     summary.isExpired || summary.isInactive ? 'expired' : 'expiring_soon';
   const expiryIso = resolveEffectiveExpiryIso(member);
   const expiryDateStr = expiryIso ? formatLongDate(expiryIso) : 'your expiry date';
-  const renewUrl = `${origin}/status?id=${encodeURIComponent(member.member_id)}#renew`;
+  const statusUrl = `${origin}/status?id=${encodeURIComponent(member.member_id)}`;
 
   await sendRenewalReminderEmail({
     fullName: member.full_name,
     email: member.email,
     memberId: member.member_id,
     expiryDate: expiryDateStr,
-    renewUrl,
+    statusUrl,
     stage,
     daysRemaining: summary.daysRemaining,
   });
@@ -79,7 +79,7 @@ export async function sendBatchRenewalReminders(params: {
   const { data, error } = await supabase
     .from('members')
     .select(
-      'id, member_id, full_name, email, status, membership_status, membership_duration_years, created_at, issued_at, expires_at, renewal_status, renewal_reminder_30d_sent_at, renewal_reminder_expired_sent_at'
+      'id, member_id, full_name, email, status, membership_status, membership_duration_years, created_at, issued_at, expires_at, renewal_reminder_30d_sent_at, renewal_reminder_expired_sent_at'
     )
     .eq('membership_status', 'approved');
 
@@ -131,7 +131,7 @@ export async function sendBatchRenewalReminders(params: {
     const member = item.member;
     const memberId = member.member_id || member.id;
     const expiryDateStr = item.expiryIso ? formatLongDate(item.expiryIso) : 'your expiry date';
-    const renewUrl = `${origin}/status?id=${encodeURIComponent(memberId)}#renew`;
+    const statusUrl = `${origin}/status?id=${encodeURIComponent(memberId)}`;
 
     try {
       await sendRenewalReminderEmail({
@@ -139,7 +139,7 @@ export async function sendBatchRenewalReminders(params: {
         email: member.email,
         memberId,
         expiryDate: expiryDateStr,
-        renewUrl,
+        statusUrl,
         stage: item.stage,
         daysRemaining: item.daysRemaining,
       });

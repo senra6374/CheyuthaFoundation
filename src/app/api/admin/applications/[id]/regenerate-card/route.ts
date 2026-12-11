@@ -7,7 +7,6 @@ import {
 import { generateMembershipCardPdf } from '@/lib/server/pdf-card';
 import {
   isMailConfigured,
-  sendMembershipRenewedCardEmail,
   sendPaymentApprovedCardEmail,
 } from '@/lib/server/mailer';
 import { formatLongDate } from '@/lib/utils/format';
@@ -49,7 +48,6 @@ export async function POST(
     let pdfFileBlob: Blob | null = null;
     let sendEmail = false;
     let asyncEmail = false;
-    let isRenewal = false;
 
     if (isMultipart) {
       const fd = await request.formData();
@@ -57,18 +55,15 @@ export async function POST(
       pdfFileBlob = file instanceof Blob && file.size > 0 ? file : null;
       sendEmail = fd.get('sendEmail') === 'true';
       asyncEmail = fd.get('asyncEmail') === 'true';
-      isRenewal = fd.get('isRenewal') === 'true';
     } else {
       const body = (await request.json().catch(() => ({}))) as {
         pdfBase64?: string;
         sendEmail?: boolean;
         asyncEmail?: boolean;
-        isRenewal?: boolean;
       };
       pdfBase64 = body.pdfBase64;
       sendEmail = Boolean(body.sendEmail);
       asyncEmail = Boolean(body.asyncEmail);
-      isRenewal = Boolean(body.isRenewal);
     }
 
     const durationYears = Number(member.membership_duration_years) === 10 ? 10 : 1;
@@ -162,8 +157,7 @@ export async function POST(
           let sent = false;
           let errMsg: string | null = null;
           try {
-            const sendFn = isRenewal ? sendMembershipRenewedCardEmail : sendPaymentApprovedCardEmail;
-            await sendFn({
+            await sendPaymentApprovedCardEmail({
               email: member.email,
               fullName: member.full_name,
               memberId: member.member_id,
@@ -191,8 +185,7 @@ export async function POST(
         });
       } else {
         try {
-          const sendFn = isRenewal ? sendMembershipRenewedCardEmail : sendPaymentApprovedCardEmail;
-          await sendFn({
+          await sendPaymentApprovedCardEmail({
             email: member.email,
             fullName: member.full_name,
             memberId: member.member_id,

@@ -1,11 +1,11 @@
 {
   "crons": [
     {
-      "path": "/api/cron/renewal-reminders",
+      "path": "/api/v1/cron/renewal-reminders",
       "schedule": "30 3 * * *"
     },
     {
-      "path": "/api/cron/otp-cleanup",
+      "path": "/api/v1/cron/otp-cleanup",
       "schedule": "0 2 * * *"
     }
   ]

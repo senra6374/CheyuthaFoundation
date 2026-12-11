@@ -1,0 +1,37 @@
+name: Supabase Keep Alive
+
+on:
+  schedule:
+    - cron: '0 3,11,19 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Supabase Database Activity
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY GitHub Actions secrets must be set." >&2
+            exit 1
+          fi
+
+          BASE_URL="${SUPABASE_URL%/}"
+
+          curl --fail --silent --show-error \
+            --connect-timeout 15 \
+            --max-time 30 \
+            --retry 3 \
+            --retry-delay 10 \
+            "${BASE_URL}/rest/v1/members?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            > /dev/null
+
+          echo "Supabase heartbeat request completed successfully."

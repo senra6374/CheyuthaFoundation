@@ -324,7 +324,7 @@ export function RegistrationForm() {
           new File([paymentBlob], `payment.${paymentExt}`, { type: paymentContentType })
         );
 
-        res = await fetch('/api/applications/submit', {
+        res = await fetch('/api/v1/applications/submit', {
           method: 'POST',
           body: fd,
         });
@@ -336,7 +336,7 @@ export function RegistrationForm() {
           uploadPaymentScreenshot(applicationId, paymentBlob, paymentContentType, paymentExt),
         ]);
 
-        res = await fetch('/api/applications/submit', {
+        res = await fetch('/api/v1/applications/submit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

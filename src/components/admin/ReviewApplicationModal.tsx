@@ -1,14 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, ExternalLink, FileText, Mail, RefreshCw } from 'lucide-react';
-import {
-  CONFIG,
-  MEMBERSHIP_PLANS,
-  resolveMembershipPlan,
-  type MembershipPlanId,
-} from '@/lib/config';
-import { calculateRenewalDates, getMembershipStateSummary } from '@/lib/renewal';
+import { CheckCircle2, XCircle, ExternalLink, FileText, Mail } from 'lucide-react';
+import { CONFIG } from '@/lib/config';
+import { getMembershipStateSummary } from '@/lib/renewal';
 import { formatDate, formatLongDate } from '@/lib/utils/format';
 import type { Member } from '@/types/member';
 import styles from './AdminDashboard.module.css';
@@ -20,12 +15,6 @@ interface ReviewApplicationModalProps {
   onApprove: (member: Member, cachedPhotoUrl?: string | null) => Promise<void>;
   onReject: (member: Member, reason: string) => Promise<void>;
   onRetryEmail: (member: Member) => Promise<void>;
-  onRenewApprove: (
-    member: Member,
-    planId: MembershipPlanId,
-    cachedPhotoUrl?: string | null
-  ) => Promise<void>;
-  onRenewReject: (member: Member, reason: string) => Promise<void>;
   onSendRenewalReminder?: (member: Member) => Promise<void>;
 }
 
@@ -36,21 +25,13 @@ export function ReviewApplicationModal({
   onApprove,
   onReject,
   onRetryEmail,
-  onRenewApprove,
-  onRenewReject,
   onSendRenewalReminder,
 }: ReviewApplicationModalProps) {
   const [aadharUrl, setAadharUrl] = useState<string | null>(null);
   const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
   const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
-  const [renewalPaymentUrl, setRenewalPaymentUrl] = useState<string | null>(null);
   const [rejectMode, setRejectMode] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
-  const [renewalPlanId, setRenewalPlanId] = useState<MembershipPlanId>(
-    Number(member?.renewal_plan_years ?? member?.membership_duration_years) === 10
-      ? '10_year'
-      : '1_year'
-  );
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -61,7 +42,7 @@ export function ReviewApplicationModal({
       try {
         const token = await getToken();
         const fetchSigned = async (bucket: string, path: string) => {
-          const res = await fetch('/api/admin/files/signed-url', {
+          const res = await fetch('/api/v1/admin/files/signed-url', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -76,14 +57,11 @@ export function ReviewApplicationModal({
           return json.ok && json.signedUrl ? json.signedUrl : null;
         };
 
-        const [aUrl, sUrl, pUrl, rpUrl] = await Promise.all([
+        const [aUrl, sUrl, pUrl] = await Promise.all([
           member.aadhar_path ? fetchSigned(CONFIG.BUCKET_AADHAR, member.aadhar_path) : null,
           member.selfie_path ? fetchSigned(CONFIG.BUCKET_SELFIE, member.selfie_path) : null,
           member.payment_screenshot_path
             ? fetchSigned(CONFIG.BUCKET_PAYMENTS, member.payment_screenshot_path)
-            : null,
-          member.renewal_payment_path
-            ? fetchSigned(CONFIG.BUCKET_PAYMENTS, member.renewal_payment_path)
             : null,
         ]);
 
@@ -91,7 +69,6 @@ export function ReviewApplicationModal({
           setAadharUrl(aUrl);
           setSelfieUrl(sUrl);
           setPaymentUrl(pUrl);
-          setRenewalPaymentUrl(rpUrl);
         }
       } catch {
         // Ignore preview fetch errors
@@ -117,16 +94,8 @@ export function ReviewApplicationModal({
   const isPaymentPdf = Boolean(
     member.payment_screenshot_path?.toLowerCase().endsWith('.pdf')
   );
-  const isRenewalPdf = Boolean(
-    member.renewal_payment_path?.toLowerCase().endsWith('.pdf')
-  );
   const isApprovedMember = member.membership_status === 'approved' && Boolean(member.member_id);
-  const hasPendingRenewal = member.renewal_status === 'pending_review';
   const stateSummary = isApprovedMember ? getMembershipStateSummary(member) : null;
-  const selectedRenewalPlan = resolveMembershipPlan(renewalPlanId);
-  const renewalPreview = isApprovedMember
-    ? calculateRenewalDates(member, selectedRenewalPlan.durationYears)
-    : null;
 
   const handleApprove = async () => {
     setSubmitting(true);
@@ -142,25 +111,6 @@ export function ReviewApplicationModal({
     setSubmitting(true);
     try {
       await onReject(member, rejectionReason.trim());
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleRenewApprove = async () => {
-    setSubmitting(true);
-    try {
-      await onRenewApprove(member, renewalPlanId, selfieUrl);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleRenewReject = async () => {
-    if (!rejectionReason.trim()) return;
-    setSubmitting(true);
-    try {
-      await onRenewReject(member, rejectionReason.trim());
     } finally {
       setSubmitting(false);
     }
@@ -396,14 +346,14 @@ export function ReviewApplicationModal({
           </div>
         </div>
 
-        {isApprovedMember && stateSummary && renewalPreview && (
+        {isApprovedMember && stateSummary && (
           <div
             style={{
               border: '1px solid var(--border-subtle)',
               borderRadius: 10,
               padding: 14,
               marginBottom: 16,
-              background: hasPendingRenewal ? 'var(--status-warning-bg)' : 'var(--bg-subtle)',
+              background: 'var(--bg-subtle)',
             }}
           >
             <div
@@ -417,10 +367,8 @@ export function ReviewApplicationModal({
               }}
             >
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <RefreshCw size={15} />
-                {hasPendingRenewal
-                  ? 'Pending Renewal Payment Request'
-                  : 'Membership Validity & Renewal'}
+                <Mail size={15} />
+                Membership Validity &amp; Reminders
               </strong>
               <span
                 className={`${styles.statusBadge} ${
@@ -435,116 +383,31 @@ export function ReviewApplicationModal({
               </span>
             </div>
 
-            <div className={styles.formGrid} style={{ marginBottom: 12 }}>
+            <div className={styles.formGrid}>
               <div>
-                <label>Current Valid Until</label>
+                <label>Valid Until</label>
                 <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>
                   {formatLongDate(member.expires_at)}
                 </div>
               </div>
               <div>
-                <label>Renewal History</label>
-                <div style={{ fontSize: '0.85rem' }}>
-                  {member.renewal_count || 0} renewal(s)
-                  {member.last_renewed_at ? ` • Last: ${formatDate(member.last_renewed_at)}` : ''}
+                <label>Expiry Reminder Log</label>
+                <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
+                  {member.renewal_reminder_expired_sent_at
+                    ? `Expired reminder sent: ${formatDate(member.renewal_reminder_expired_sent_at)}`
+                    : member.renewal_reminder_30d_sent_at
+                    ? `30-day reminder sent: ${formatDate(member.renewal_reminder_30d_sent_at)}`
+                    : 'No expiry reminder sent yet'}
                 </div>
               </div>
             </div>
-
-            {member.renewal_payment_path && (
-              <div
-                style={{
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 8,
-                  padding: 10,
-                  background: 'var(--bg-surface)',
-                  marginBottom: 12,
-                }}
-              >
-                <label>
-                  Renewal Payment Proof (
-                  {Number(member.renewal_plan_years) === 10 ? '10 Years / ₹1,000' : '1 Year / ₹250'})
-                </label>
-                {renewalPaymentUrl ? (
-                  isRenewalPdf ? (
-                    <div style={{ padding: '12px 0' }}>
-                      <FileText size={22} /> PDF Renewal Proof
-                    </div>
-                  ) : (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={renewalPaymentUrl}
-                      alt="Renewal payment screenshot"
-                      style={{ width: '100%', maxHeight: 180, objectFit: 'contain', borderRadius: 6 }}
-                    />
-                  )
-                ) : (
-                  <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Loading renewal proof…</div>
-                )}
-                {renewalPaymentUrl && (
-                  <a
-                    href={renewalPaymentUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`${styles.fileBtn} ${styles.fileCard}`}
-                    style={{ marginTop: 8, justifyContent: 'center' }}
-                  >
-                    <ExternalLink size={12} /> Open Renewal Screenshot
-                  </a>
-                )}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-              {MEMBERSHIP_PLANS.map((plan) => (
-                <label
-                  key={plan.id}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: '0.84rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--border-strong)',
-                    borderRadius: 6,
-                    padding: '6px 10px',
-                    margin: 0,
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name="adminRenewalPlan"
-                    checked={renewalPlanId === plan.id}
-                    onChange={() => setRenewalPlanId(plan.id)}
-                  />
-                  <span>
-                    {plan.title} (₹{plan.amount.toLocaleString('en-IN')})
-                  </span>
-                </label>
-              ))}
-              <span style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                New expiry: <strong>{formatLongDate(renewalPreview.expiresAt)}</strong>
-              </span>
-            </div>
-
-            {(member.renewal_reminder_30d_sent_at || member.renewal_reminder_expired_sent_at) && (
-              <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', marginTop: 8 }}>
-                {member.renewal_reminder_expired_sent_at
-                  ? `Expired reminder sent: ${formatDate(member.renewal_reminder_expired_sent_at)}`
-                  : `Expiring-soon reminder sent: ${formatDate(member.renewal_reminder_30d_sent_at)}`}
-              </div>
-            )}
           </div>
         )}
 
         {rejectMode && (
           <div style={{ marginBottom: 16 }}>
             <label htmlFor="rejectionReasonInput">
-              {hasPendingRenewal
-                ? 'Renewal Rejection Reason (sent to member)'
-                : 'Rejection Reason (sent to applicant)'}
+              Rejection Reason (sent to applicant)
             </label>
             <textarea
               id="rejectionReasonInput"
@@ -572,7 +435,6 @@ export function ReviewApplicationModal({
 
           {isApprovedMember &&
             onSendRenewalReminder &&
-            !hasPendingRenewal &&
             !rejectMode &&
             Boolean(member.email) &&
             (stateSummary?.isExpired ||
@@ -585,7 +447,7 @@ export function ReviewApplicationModal({
                 onClick={handleSendReminder}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <Mail size={14} /> Send Renewal Reminder
+                <Mail size={14} /> Send Expiry Reminder
               </button>
             )}
 
@@ -601,24 +463,12 @@ export function ReviewApplicationModal({
             </button>
           )}
 
-          {hasPendingRenewal && !rejectMode && (
-            <button
-              type="button"
-              className={styles.btnConfirmDelete}
-              disabled={submitting}
-              onClick={() => setRejectMode(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <XCircle size={15} /> Reject Renewal
-            </button>
-          )}
-
           {rejectMode && (
             <button
               type="button"
               className={styles.btnConfirmDelete}
               disabled={submitting || rejectionReason.trim().length < 3}
-              onClick={hasPendingRenewal ? handleRenewReject : handleReject}
+              onClick={handleReject}
             >
               {submitting ? 'Rejecting…' : 'Confirm Reject & Notify'}
             </button>
@@ -634,25 +484,6 @@ export function ReviewApplicationModal({
             >
               <CheckCircle2 size={15} />
               {submitting ? 'Approving & Generating Card…' : 'Approve Payment & Issue Card'}
-            </button>
-          )}
-
-          {isApprovedMember && !rejectMode && (
-            <button
-              type="button"
-              className={styles.btnSave}
-              disabled={submitting}
-              onClick={handleRenewApprove}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <RefreshCw size={15} />
-              {submitting
-                ? 'Renewing & Generating Card…'
-                : hasPendingRenewal
-                ? 'Verify & Renew Card'
-                : stateSummary?.state === 'inactive'
-                ? 'Reactivate & Renew Card'
-                : 'Renew & Re-issue Card'}
             </button>
           )}
         </div>

@@ -13,6 +13,16 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_SUPABASE_ANON_KEY:
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: '/api/v1/:path*',
+          destination: '/api/:path*',
+        },
+      ],
+    };
+  },
   async headers() {
     return [
       {
@@ -32,8 +42,20 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       },
       {
-        source: '/api/:path*',
-        headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }],
+        source: '/api/v1/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, max-age=0' },
+          { key: 'X-API-Version', value: '1' },
+        ],
+      },
+      {
+        source: '/api/:path((?!v\\d+/).*)',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, max-age=0' },
+          { key: 'X-API-Version', value: '1' },
+          { key: 'Deprecation', value: 'true' },
+          { key: 'Link', value: '</api/v1>; rel="successor-version"' },
+        ],
       },
       {
         source: '/img/:path*',

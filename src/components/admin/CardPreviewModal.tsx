@@ -35,7 +35,7 @@ export function CardPreviewModal({
       try {
         const token = await getToken();
         const fetchSigned = async (bucket: string, path: string) => {
-          const res = await fetch('/api/admin/files/signed-url', {
+          const res = await fetch('/api/v1/admin/files/signed-url', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -117,7 +117,7 @@ export function CardPreviewModal({
       fd.append('pdfFile', new File([pdfBlob], 'card.pdf', { type: 'application/pdf' }));
 
       const token = await getToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/regenerate-card`, {
+      const res = await fetch(`/api/v1/admin/applications/${member.id}/regenerate-card`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,

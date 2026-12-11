@@ -419,194 +419,6 @@ export async function sendPaymentRejectedEmail(params: {
   });
 }
 
-export async function sendRenewalReceivedEmail(params: {
-  fullName: string;
-  email: string;
-  memberId: string;
-  statusUrl: string;
-  paymentAmount?: number;
-  durationYears?: number;
-}): Promise<string | null> {
-  const safeName = escapeHtml(params.fullName);
-  const safeMemberId = escapeHtml(params.memberId);
-  const safeStatusUrl = escapeHtml(params.statusUrl);
-  const amount = params.paymentAmount === 1000 ? 1000 : 250;
-  const years = params.durationYears === 10 ? 10 : 1;
-  const durationLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
-  const formattedAmount = amount.toLocaleString('en-IN');
-  const subject = `Membership Renewal Request Received (${params.memberId}) – Payment Under Review`;
-
-  const html = wrapEmailHtml(
-    subject,
-    `
-    <p>Dear ${safeName},</p>
-    <p>We have received your <strong>membership renewal request</strong> and ₹${formattedAmount} UPI payment screenshot for Membership ID <strong>${safeMemberId}</strong>.</p>
-    <div style="background: #ebf4f5; border: 1px solid #c6dfe3; border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
-      <p style="margin: 4px 0;"><strong>Membership ID:</strong> ${safeMemberId}</p>
-      <p style="margin: 4px 0;"><strong>Renewal Plan:</strong> ${durationLabel} (₹${formattedAmount})</p>
-      <p style="margin: 4px 0;"><strong>Renewal Payment Status:</strong> Under Review</p>
-    </div>
-    <p>Once verified by our team, your renewed Health Card PDF with updated validity will be emailed to you.</p>
-    <p>
-      Track your renewal status anytime:<br />
-      <a href="${safeStatusUrl}" style="color: #0e6b7d; font-weight: bold;">${safeStatusUrl}</a>
-    </p>`
-  );
-
-  const text = [
-    'Cheyutha Foundation for Organ Transplants',
-    '',
-    `Dear ${params.fullName},`,
-    '',
-    `We have received your membership renewal request and Rs. ${formattedAmount} UPI payment screenshot for Membership ID ${params.memberId}.`,
-    `Renewal Plan: ${durationLabel} (Rs. ${formattedAmount})`,
-    'Renewal Payment Status: Under Review',
-    '',
-    'Once verified, your renewed Health Card PDF with updated validity will be emailed to you.',
-    `Track your renewal status: ${params.statusUrl}`,
-    '',
-    'Helpline: 8328605200 | www.cfotindia.org',
-  ].join('\n');
-
-  return dispatchMail({
-    to: params.email,
-    toName: params.fullName,
-    subject,
-    html,
-    text,
-  });
-}
-
-export async function sendMembershipRenewedCardEmail(params: {
-  fullName: string;
-  email: string;
-  memberId: string;
-  applicationId: string;
-  issueDate: string;
-  expiryDate: string;
-  pdfBuffer: Buffer;
-  statusUrl?: string;
-  paymentAmount?: number;
-  durationYears?: number;
-}): Promise<string | null> {
-  const safeName = escapeHtml(params.fullName);
-  const safeMemberId = escapeHtml(params.memberId);
-  const safeIssue = escapeHtml(params.issueDate);
-  const safeExpiry = escapeHtml(params.expiryDate);
-  const safeFileId = params.memberId.replace(/[^A-Za-z0-9_-]/g, '') || 'member';
-  const amount = params.paymentAmount === 1000 ? 1000 : 250;
-  const years = params.durationYears === 10 ? 10 : 1;
-  const durationLabel = `${years} ${years === 1 ? 'Year' : 'Years'}`;
-  const formattedAmount = amount.toLocaleString('en-IN');
-  const subject = `Membership Renewed – Cheyutha Foundation Health Card (${params.memberId})`;
-
-  const portalBlock = params.statusUrl
-    ? `<p>You can view your active membership status and download your updated card anytime:<br />
-       <a href="${escapeHtml(params.statusUrl)}" style="color: #0e6b7d; font-weight: bold;">${escapeHtml(params.statusUrl)}</a></p>`
-    : '';
-
-  const html = wrapEmailHtml(
-    subject,
-    `
-    <p>Dear ${safeName},</p>
-    <p>Your Cheyutha Foundation membership (<strong>${safeMemberId}</strong>) has been <strong>renewed and activated</strong> (${durationLabel}, ₹${formattedAmount}).</p>
-    <div style="background: #ecfdf3; border: 1px solid #a7f3d0; border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
-      <p style="margin: 4px 0;"><strong>Official Membership ID:</strong> ${safeMemberId}</p>
-      <p style="margin: 4px 0;"><strong>Membership Status:</strong> Active</p>
-      <p style="margin: 4px 0;"><strong>Renewed Issue Date:</strong> ${safeIssue}</p>
-      <p style="margin: 4px 0;"><strong>New Valid Until:</strong> ${safeExpiry} (${durationLabel})</p>
-    </div>
-    <p>Your updated Membership Health Card PDF is attached (${safeFileId}-health-card.pdf).</p>
-    ${portalBlock}`
-  );
-
-  const text = [
-    'Cheyutha Foundation for Organ Transplants',
-    '',
-    `Dear ${params.fullName},`,
-    '',
-    `Your Cheyutha Foundation membership (${params.memberId}) has been renewed and activated (${durationLabel}, Rs. ${formattedAmount}).`,
-    `Official Membership ID: ${params.memberId}`,
-    'Membership Status: Active',
-    `Renewed Issue Date: ${params.issueDate}`,
-    `New Valid Until: ${params.expiryDate} (${durationLabel})`,
-    '',
-    `Your updated Membership Health Card PDF is attached (${safeFileId}-health-card.pdf).`,
-    ...(params.statusUrl ? [`Check status / download anytime: ${params.statusUrl}`] : []),
-    '',
-    'Helpline: 8328605200 | www.cfotindia.org',
-  ].join('\n');
-
-  return dispatchMail({
-    to: params.email,
-    toName: params.fullName,
-    subject,
-    html,
-    text,
-    attachments: [
-      {
-        filename: `${safeFileId}-health-card.pdf`,
-        content: params.pdfBuffer,
-        contentType: 'application/pdf',
-      },
-    ],
-  });
-}
-
-export async function sendRenewalRejectedEmail(params: {
-  fullName: string;
-  email: string;
-  memberId: string;
-  rejectionReason: string;
-  resubmitUrl: string;
-  paymentAmount?: number;
-}): Promise<string | null> {
-  const safeName = escapeHtml(params.fullName);
-  const safeMemberId = escapeHtml(params.memberId);
-  const safeReason = escapeHtml(params.rejectionReason);
-  const safeUrl = escapeHtml(params.resubmitUrl);
-  const amount = params.paymentAmount === 1000 ? 1000 : 250;
-  const formattedAmount = amount.toLocaleString('en-IN');
-  const subject = `Renewal Payment Update – Member ${params.memberId}`;
-
-  const html = wrapEmailHtml(
-    subject,
-    `
-    <p>Dear ${safeName},</p>
-    <p>We could not verify the UPI payment screenshot submitted for renewing Membership ID <strong>${safeMemberId}</strong>.</p>
-    <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 14px 16px; margin: 16px 0; color: #991b1b;">
-      <p style="margin: 0 0 6px 0;"><strong>Reason:</strong></p>
-      <p style="margin: 0;">${safeReason}</p>
-    </div>
-    <p>Please upload a clear screenshot of your ₹${formattedAmount} UPI renewal payment using your membership status page:</p>
-    <p>
-      <a href="${safeUrl}" style="color: #0e6b7d; font-weight: bold;">${safeUrl}</a>
-    </p>`
-  );
-
-  const text = [
-    'Cheyutha Foundation for Organ Transplants',
-    '',
-    `Dear ${params.fullName},`,
-    '',
-    `We could not verify the UPI payment screenshot submitted for renewing Membership ID ${params.memberId}.`,
-    `Reason: ${params.rejectionReason}`,
-    '',
-    `Please upload a clear screenshot of your Rs. ${formattedAmount} UPI renewal payment here:`,
-    params.resubmitUrl,
-    '',
-    'Helpline: 8328605200 | www.cfotindia.org',
-  ].join('\n');
-
-  return dispatchMail({
-    to: params.email,
-    toName: params.fullName,
-    subject,
-    html,
-    text,
-  });
-}
-
 export async function sendEmailOtpCodeEmail(params: {
   email: string;
   fullName?: string;
@@ -673,20 +485,20 @@ export async function sendRenewalReminderEmail(params: {
   email: string;
   memberId: string;
   expiryDate: string;
-  renewUrl: string;
+  statusUrl: string;
   stage: 'expiring_soon' | 'expired';
   daysRemaining?: number | null;
 }): Promise<string | null> {
   const safeName = escapeHtml(params.fullName);
   const safeMemberId = escapeHtml(params.memberId);
   const safeExpiry = escapeHtml(params.expiryDate);
-  const safeRenewUrl = escapeHtml(params.renewUrl);
+  const safeStatusUrl = escapeHtml(params.statusUrl);
   const isExpired = params.stage === 'expired';
   const daysLeft = Math.max(0, Number(params.daysRemaining ?? 0));
 
   const subject = isExpired
-    ? `Membership Expired – Renew Your Health Card (${params.memberId})`
-    : `Membership Renewal Reminder – Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'} (${params.memberId})`;
+    ? `Membership Expired Reminder – Health Card (${params.memberId})`
+    : `Membership Expiry Reminder – Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'} (${params.memberId})`;
 
   const bannerColors = isExpired
     ? 'background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;'
@@ -704,16 +516,15 @@ export async function sendRenewalReminderEmail(params: {
     <div style="${bannerColors} border-radius: 8px; padding: 14px 16px; margin: 16px 0;">
       <p style="margin: 4px 0;"><strong>Membership ID:</strong> ${safeMemberId}</p>
       <p style="margin: 4px 0;"><strong>Expiry Date:</strong> ${safeExpiry}</p>
-      <p style="margin: 4px 0;"><strong>Renewal Options:</strong> 1 Year (₹250) or 10 Years (₹1,000)</p>
     </div>
-    <p>Renewing before or shortly after expiry ensures uninterrupted access to foundation health card support services. Renewing early automatically extends your new validity from your current expiry date so no days are lost.</p>
+    <p>Please check your membership status or contact our helpline at <strong>8328605200</strong> for assistance with continuing your support benefits.</p>
     <p style="margin: 20px 0;">
-      <a href="${safeRenewUrl}" style="display: inline-block; background-color: #0b4f5c; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 22px; border-radius: 6px;">
-        Renew Membership Now
+      <a href="${safeStatusUrl}" style="display: inline-block; background-color: #0b4f5c; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 22px; border-radius: 6px;">
+        View Membership Status
       </a>
     </p>
     <p style="font-size: 13px; color: #56667a;">
-      Direct renewal link: <a href="${safeRenewUrl}" style="color: #0e6b7d;">${safeRenewUrl}</a>
+      Status link: <a href="${safeStatusUrl}" style="color: #0e6b7d;">${safeStatusUrl}</a>
     </p>`
   );
 
@@ -728,12 +539,11 @@ export async function sendRenewalReminderEmail(params: {
     '',
     `Membership ID: ${params.memberId}`,
     `Expiry Date: ${params.expiryDate}`,
-    'Renewal Plans: 1 Year (Rs. 250) or 10 Years (Rs. 1,000)',
     '',
-    'Renew now to keep your membership benefits active:',
-    params.renewUrl,
+    'View your membership status:',
+    params.statusUrl,
     '',
-    'Helpline: 8328605200 | www.cfotindia.org',
+    'For assistance, call our helpline: 8328605200 | www.cfotindia.org',
   ].join('\n');
 
   return dispatchMail({

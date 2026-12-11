@@ -11,7 +11,7 @@ export async function uploadToStorage(
   formData.append('path', path);
   formData.append('file', new File([blob], path.split('/').pop() || 'upload', { type: contentType }));
 
-  const res = await fetch('/api/applications/upload', {
+  const res = await fetch('/api/v1/applications/upload', {
     method: 'POST',
     body: formData,
   });

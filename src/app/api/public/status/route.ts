@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const supabase = createServerSupabaseClient();
     const normalized = raw.toUpperCase();
     const selectCols =
-      'id, application_id, member_id, full_name, payment_amount, membership_duration_years, payment_status, membership_status, status, rejection_reason, card_pdf_path, created_at, verified_at, approved_at, rejected_at, issued_at, expires_at, renewal_status, renewal_plan_years, renewal_amount, renewal_requested_at, renewal_rejection_reason, last_renewed_at, renewal_count';
+      'id, application_id, member_id, full_name, payment_amount, membership_duration_years, payment_status, membership_status, status, rejection_reason, card_pdf_path, created_at, verified_at, approved_at, rejected_at, issued_at, expires_at';
 
     let q = supabase.from('members').select(selectCols);
     if (/^[6-9]\d{9}$/.test(raw)) {

@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, RefreshCw, FileSpreadsheet, BellRing } from 'lucide-react';
-import { CONFIG, type MembershipPlanId } from '@/lib/config';
+import { CONFIG } from '@/lib/config';
 import {
   classifyExpiryReminderCandidate,
   getMembershipStateSummary,
@@ -68,10 +68,8 @@ const CARD_STATE_OPTIONS: SelectOption[] = [
   { value: '', label: 'All Card States' },
   { value: 'active', label: 'Active Membership' },
   { value: 'inactive', label: 'Inactive Membership' },
-  { value: 'expiring_soon', label: 'Expiring Soon (≤60d)' },
+  { value: 'expiring_soon', label: 'Expiring Soon (≤30d)' },
   { value: 'expired', label: 'Expired Membership' },
-  { value: 'renewal_pending', label: 'Renewal Pending Review' },
-  { value: 'renewal_rejected', label: 'Renewal Rejected' },
 ];
 
 export function AdminDashboard() {
@@ -129,7 +127,7 @@ export function AdminDashboard() {
     if (paymentFilter) params.set('paymentStatus', paymentFilter);
     if (membershipFilter) params.set('membershipStatus', membershipFilter);
 
-    const res = await fetch(`/api/admin/applications?${params.toString()}`, {
+    const res = await fetch(`/api/v1/admin/applications?${params.toString()}`, {
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -247,17 +245,11 @@ export function AdminDashboard() {
       if (!matchesSearch) return false;
 
       if (cardStateFilter) {
-        if (cardStateFilter === 'renewal_pending') {
-          if (m.renewal_status !== 'pending_review') return false;
-        } else if (cardStateFilter === 'renewal_rejected') {
-          if (m.renewal_status !== 'rejected') return false;
-        } else {
-          const summary = getMembershipStateSummary(m, now);
-          if (cardStateFilter === 'active' && summary.state !== 'active') return false;
-          if (cardStateFilter === 'inactive' && summary.state !== 'inactive') return false;
-          if (cardStateFilter === 'expired' && summary.state !== 'expired') return false;
-          if (cardStateFilter === 'expiring_soon' && summary.state !== 'expiring_soon') return false;
-        }
+        const summary = getMembershipStateSummary(m, now);
+        if (cardStateFilter === 'active' && summary.state !== 'active') return false;
+        if (cardStateFilter === 'inactive' && summary.state !== 'inactive') return false;
+        if (cardStateFilter === 'expired' && summary.state !== 'expired') return false;
+        if (cardStateFilter === 'expiring_soon' && summary.state !== 'expiring_soon') return false;
       }
 
       if (!dateFilter) return true;
@@ -316,7 +308,7 @@ export function AdminDashboard() {
       if (paymentFilter) params.set('paymentStatus', paymentFilter);
       if (membershipFilter) params.set('membershipStatus', membershipFilter);
 
-      const res = await fetch(`/api/admin/reports/weekly?${params.toString()}`, {
+      const res = await fetch(`/api/v1/admin/reports/weekly?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -364,7 +356,7 @@ export function AdminDashboard() {
   const getAdminSignedUrl = useCallback(
     async (bucket: string, path: string, expiresIn = 300): Promise<string> => {
       const token = await getFreshToken();
-      const res = await fetch('/api/admin/files/signed-url', {
+      const res = await fetch('/api/v1/admin/files/signed-url', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -416,7 +408,6 @@ export function AdminDashboard() {
       expiresAt: string;
       durationYears: number;
       photoUrl: string | null;
-      isRenewal?: boolean;
     }) => {
       pendingCardJobsRef.current += 1;
       void (async () => {
@@ -438,10 +429,9 @@ export function AdminDashboard() {
           fd.append('pdfFile', new File([pdfBlob], 'card.pdf', { type: 'application/pdf' }));
           fd.append('sendEmail', 'true');
           fd.append('asyncEmail', 'true');
-          if (params.isRenewal) fd.append('isRenewal', 'true');
 
           const freshToken = await getFreshToken();
-          const regenRes = await fetch(`/api/admin/applications/${params.rowId}/regenerate-card`, {
+          const regenRes = await fetch(`/api/v1/admin/applications/${params.rowId}/regenerate-card`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${freshToken}`,
@@ -473,11 +463,10 @@ export function AdminDashboard() {
                 : m
             )
           );
-          const actionLabel = params.isRenewal ? 'Renewed card PDF' : 'Card PDF';
           showToast(
             emailOk
-              ? `${actionLabel} issued & email sent for ${params.memberId}!`
-              : `${actionLabel} saved for ${params.memberId}, but email failed — use Retry Email.`,
+              ? `Card PDF issued & email sent for ${params.memberId}!`
+              : `Card PDF saved for ${params.memberId}, but email failed — use Retry Email.`,
             emailOk ? 'success' : 'error'
           );
         } catch (bgErr) {
@@ -494,7 +483,7 @@ export function AdminDashboard() {
   const handleApproveApplication = async (member: Member, cachedPhotoUrl?: string | null) => {
     try {
       const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/approve`, {
+      const res = await fetch(`/api/v1/admin/applications/${member.id}/approve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -563,126 +552,12 @@ export function AdminDashboard() {
     }
   };
 
-  const handleApproveRenewal = async (
-    member: Member,
-    planId: MembershipPlanId,
-    cachedPhotoUrl?: string | null
-  ) => {
-    try {
-      const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/renew`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          action: 'approve',
-          plan: planId,
-          deferPdf: true,
-          skipPhotoUrl: Boolean(cachedPhotoUrl),
-        }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        memberId?: string;
-        issuedAt?: string;
-        expiresAt?: string;
-        durationYears?: number;
-        paymentAmount?: number;
-        renewalCount?: number;
-        photoUrl?: string | null;
-        error?: string;
-      };
-      if (!res.ok || !payload.ok || !payload.memberId || !payload.issuedAt || !payload.expiresAt) {
-        throw new Error(payload.error || 'Renewal approval failed');
-      }
-
-      const years = payload.durationYears === 10 ? 10 : 1;
-      const amount = payload.paymentAmount === 1000 ? 1000 : 250;
-
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.id === member.id
-            ? {
-                ...m,
-                status: 'active',
-                membership_status: 'approved',
-                payment_status: 'verified',
-                membership_duration_years: years,
-                payment_amount: amount,
-                issued_at: payload.issuedAt!,
-                expires_at: payload.expiresAt!,
-                last_renewed_at: payload.issuedAt!,
-                renewal_count: payload.renewalCount ?? (m.renewal_count || 0) + 1,
-                renewal_status: 'none',
-                renewal_plan_years: null,
-                renewal_amount: null,
-                renewal_rejection_reason: null,
-              }
-            : m
-        )
-      );
-      setReviewingMember(null);
-      showToast(`Renewed (${payload.memberId})! Generating updated Card PDF & email…`, 'success');
-
-      issueCardPdfInBackground({
-        rowId: member.id,
-        fullName: member.full_name,
-        age: member.age ?? '—',
-        gender: member.gender || '—',
-        memberId: payload.memberId,
-        issuedAt: payload.issuedAt,
-        expiresAt: payload.expiresAt,
-        durationYears: years,
-        photoUrl: cachedPhotoUrl ?? payload.photoUrl ?? null,
-        isRenewal: true,
-      });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast('Renewal failed: ' + msg, 'error');
-    }
-  };
-
-  const handleRejectRenewal = async (member: Member, reason: string) => {
-    try {
-      const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/renew`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ action: 'reject', rejectionReason: reason }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        emailSent?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || 'Renewal rejection failed');
-      }
-      setReviewingMember(null);
-      showToast(
-        payload.emailSent
-          ? 'Renewal payment rejected & member notified via email.'
-          : 'Renewal payment rejected.',
-        'success'
-      );
-      await loadMembers();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast('Renewal rejection failed: ' + msg, 'error');
-    }
-  };
-
   const handleSendBatchReminders = async () => {
     if (sendingReminders) return;
     setSendingReminders(true);
     try {
       const token = await getFreshToken();
-      const res = await fetch('/api/cron/renewal-reminders', {
+      const res = await fetch('/api/v1/cron/renewal-reminders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -719,7 +594,7 @@ export function AdminDashboard() {
   const handleSendSingleReminder = async (member: Member) => {
     try {
       const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/remind-renewal`, {
+      const res = await fetch(`/api/v1/admin/applications/${member.id}/remind-renewal`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -756,7 +631,7 @@ export function AdminDashboard() {
   const handleRejectApplication = async (member: Member, reason: string) => {
     try {
       const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/reject`, {
+      const res = await fetch(`/api/v1/admin/applications/${member.id}/reject`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -790,7 +665,7 @@ export function AdminDashboard() {
     setResendingId(member.id);
     try {
       const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}/retry-email`, {
+      const res = await fetch(`/api/v1/admin/applications/${member.id}/retry-email`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -817,7 +692,7 @@ export function AdminDashboard() {
   const handleSaveEdit = async (id: string, updates: MemberUpdate) => {
     try {
       const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${id}`, {
+      const res = await fetch(`/api/v1/admin/applications/${id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -841,7 +716,7 @@ export function AdminDashboard() {
   const handleConfirmDelete = async (member: Member) => {
     try {
       const token = await getFreshToken();
-      const res = await fetch(`/api/admin/applications/${member.id}`, {
+      const res = await fetch(`/api/v1/admin/applications/${member.id}`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -1020,7 +895,7 @@ export function AdminDashboard() {
               <BellRing size={16} aria-hidden="true" />
               <span>
                 <strong>{dueReminderCount}</strong> member{dueReminderCount === 1 ? '' : 's'}{' '}
-                expiring within 30 days or already expired need a renewal reminder email.
+                expiring within 30 days or already expired need an expiry reminder email.
               </span>
             </div>
             <button
@@ -1029,7 +904,7 @@ export function AdminDashboard() {
               disabled={sendingReminders}
               onClick={handleSendBatchReminders}
             >
-              {sendingReminders ? 'Sending Reminders…' : 'Send Renewal Reminders'}
+              {sendingReminders ? 'Sending Reminders…' : 'Send Expiry Reminders'}
             </button>
           </div>
         )}
@@ -1063,8 +938,6 @@ export function AdminDashboard() {
           onApprove={handleApproveApplication}
           onReject={handleRejectApplication}
           onRetryEmail={handleRetryEmail}
-          onRenewApprove={handleApproveRenewal}
-          onRenewReject={handleRejectRenewal}
           onSendRenewalReminder={handleSendSingleReminder}
         />
       )}

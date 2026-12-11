@@ -13,7 +13,6 @@ interface VerifiedMember {
   issue_date: string | null;
   expiry_date: string | null;
   card_status: 'Active' | 'Expired' | 'Revoked';
-  renewal_recommended?: boolean;
 }
 
 type VerifyState =
@@ -46,7 +45,7 @@ export function VerifyForm() {
       };
     }
 
-    const res = await fetch(`/api/public/verify?id=${encodeURIComponent(rawId)}`);
+    const res = await fetch(`/api/v1/public/verify?id=${encodeURIComponent(rawId)}`);
     const payload = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       member?: VerifiedMember | null;
@@ -59,14 +58,9 @@ export function VerifyForm() {
     if (!payload.member) {
       return { kind: 'not_found', id: rawId };
     }
-    const expMs = payload.member.expiry_date ? Date.parse(payload.member.expiry_date) : NaN;
-    const renewalRecommended =
-      payload.member.card_status === 'Expired' ||
-      payload.member.card_status === 'Revoked' ||
-      (Number.isFinite(expMs) && expMs - Date.now() <= 60 * 24 * 60 * 60 * 1000);
     return {
       kind: 'found',
-      member: { ...payload.member, renewal_recommended: renewalRecommended },
+      member: payload.member,
     };
   }, []);
 
@@ -288,29 +282,6 @@ export function VerifyForm() {
                 </span>
               </div>
             </div>
-
-            {result.member.renewal_recommended && (
-              <div className={styles.renewBanner}>
-                <div>
-                  <strong>
-                    {result.member.card_status === 'Expired'
-                      ? 'This membership has expired.'
-                      : result.member.card_status === 'Revoked'
-                      ? 'This membership is currently inactive.'
-                      : 'Membership renewal window is open.'}
-                  </strong>
-                  <span>
-                    Renew for 1 Year (₹250) or 10 Years (₹1,000) to keep your benefits active.
-                  </span>
-                </div>
-                <Link
-                  href={`/status?id=${encodeURIComponent(result.member.member_id)}#renew`}
-                  className={styles.renewBannerBtn}
-                >
-                  Renew Membership
-                </Link>
-              </div>
-            )}
           </div>
         )}
         </div>

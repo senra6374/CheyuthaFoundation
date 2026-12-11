@@ -40,6 +40,7 @@ async function loadTsModule(relPath) {
 before(async () => {
   tempDir = fs.mkdtempSync(path.join(process.cwd(), '.tmp-unit-tests-'));
   await loadTsModule('src/lib/utils/escapeHtml.ts');
+  await loadTsModule('src/lib/api-version.ts');
   await loadTsModule('src/lib/utils/format.ts');
   await loadTsModule('src/lib/validators/registration.ts');
   await loadTsModule('src/lib/server/supabase-admin.ts');
@@ -283,9 +284,14 @@ describe('weekly Excel report generator', () => {
   });
 });
 
-describe('membership renewal state and date calculation', () => {
-  it('detects active, expiring_soon, expired, and inactive states and computes extended/fresh renewal dates', async () => {
-    const { getMembershipStateSummary, calculateRenewalDates } = await loadTsModule('src/lib/renewal.ts');
+describe('membership expiry state and reminder classification', () => {
+  it('detects active, expiring_soon, expired, and inactive states and classifies expiry reminders', async () => {
+    const {
+      RENEWAL_WINDOW_DAYS,
+      getMembershipStateSummary,
+      classifyExpiryReminderCandidate,
+    } = await loadTsModule('src/lib/renewal.ts');
+    assert.equal(RENEWAL_WINDOW_DAYS, 30);
     const now = new Date('2026-12-09T12:00:00.000Z');
 
     const activeFuture = {
@@ -298,37 +304,34 @@ describe('membership renewal state and date calculation', () => {
       expires_at: '2027-06-01T00:00:00.000Z',
     };
     assert.equal(getMembershipStateSummary(activeFuture, now).state, 'active');
-    const extDates = calculateRenewalDates(activeFuture, 1, now);
-    assert.equal(extDates.extendedFromExisting, true);
-    assert.equal(extDates.expiresAt.slice(0, 10), '2028-06-01');
 
-    const expiringSoon = {
+    // 32 days remaining -> still active
+    const active32d = {
       ...activeFuture,
       expires_at: '2027-01-10T00:00:00.000Z',
     };
-    const expSummary = getMembershipStateSummary(expiringSoon, now);
-    assert.equal(expSummary.state, 'expiring_soon');
-    assert.equal(expSummary.recommendRenewal, true);
+    assert.equal(getMembershipStateSummary(active32d, now).state, 'active');
+    assert.equal(classifyExpiryReminderCandidate({ ...active32d, email: 'member@example.com' }, 30, now), null);
+
+    // 27 days remaining (<= 30 days) -> expiring_soon
+    const expiringSoon = {
+      ...activeFuture,
+      expires_at: '2027-01-05T00:00:00.000Z',
+    };
+    assert.equal(getMembershipStateSummary(expiringSoon, now).state, 'expiring_soon');
 
     const expiredMember = {
       ...activeFuture,
       expires_at: '2026-10-01T00:00:00.000Z',
     };
     assert.equal(getMembershipStateSummary(expiredMember, now).state, 'expired');
-    const freshFromExpired = calculateRenewalDates(expiredMember, 10, now);
-    assert.equal(freshFromExpired.extendedFromExisting, false);
-    assert.equal(freshFromExpired.expiresAt.slice(0, 10), '2036-12-09');
 
     const inactiveMember = {
       ...activeFuture,
       status: 'inactive',
     };
     assert.equal(getMembershipStateSummary(inactiveMember, now).state, 'inactive');
-    const freshFromInactive = calculateRenewalDates(inactiveMember, 1, now);
-    assert.equal(freshFromInactive.extendedFromExisting, false);
-    assert.equal(freshFromInactive.expiresAt.slice(0, 10), '2027-12-09');
 
-    const { classifyExpiryReminderCandidate } = await loadTsModule('src/lib/renewal.ts');
     const dueSoon = {
       ...activeFuture,
       email: 'member@example.com',
@@ -337,10 +340,6 @@ describe('membership renewal state and date calculation', () => {
     assert.equal(classifyExpiryReminderCandidate(dueSoon, 30, now)?.stage, 'expiring_soon');
     assert.equal(
       classifyExpiryReminderCandidate({ ...dueSoon, renewal_reminder_30d_sent_at: '2026-12-01T00:00:00.000Z' }, 30, now),
-      null
-    );
-    assert.equal(
-      classifyExpiryReminderCandidate({ ...dueSoon, renewal_status: 'pending_review' }, 30, now),
       null
     );
     assert.equal(
@@ -453,5 +452,17 @@ describe('hardened HMAC email OTP utility', () => {
       if (prevKey === undefined) delete process.env.OTP_SECRET;
       else process.env.OTP_SECRET = prevKey;
     }
+  });
+});
+
+describe('API versioning utility', () => {
+  it('builds canonical /api/v1 paths cleanly without double-prefixing', async () => {
+    const { CURRENT_API_VERSION, API_V1_PREFIX, apiV1 } = await loadTsModule('src/lib/api-version.ts');
+    assert.equal(CURRENT_API_VERSION, '1');
+    assert.equal(API_V1_PREFIX, '/api/v1');
+    assert.equal(apiV1('/public/status'), '/api/v1/public/status');
+    assert.equal(apiV1('public/status'), '/api/v1/public/status');
+    assert.equal(apiV1('/api/public/status'), '/api/v1/public/status');
+    assert.equal(apiV1('/api/v1/public/status'), '/api/v1/public/status');
   });
 });

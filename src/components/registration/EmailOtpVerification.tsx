@@ -108,7 +108,9 @@ export function EmailOtpVerification({
     setSending(true);
     setStatus(null);
     try {
-      const endpoint = isResend ? '/api/applications/otp/resend' : '/api/applications/otp/send';
+      const endpoint = isResend
+        ? '/api/v1/applications/otp/resend'
+        : '/api/v1/applications/otp/send';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -166,7 +168,7 @@ export function EmailOtpVerification({
     setVerifying(true);
     setStatus(null);
     try {
-      const res = await fetch('/api/applications/otp/verify', {
+      const res = await fetch('/api/v1/applications/otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

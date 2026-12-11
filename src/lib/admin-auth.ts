@@ -46,7 +46,7 @@ export function clearStoredAdminSession(): void {
 }
 
 export async function loginAdmin(email: string, password: string): Promise<AdminSession> {
-  const res = await fetch('/api/admin/auth/login', {
+  const res = await fetch('/api/v1/admin/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: email.trim(), password }),
@@ -68,7 +68,7 @@ export async function loginAdmin(email: string, password: string): Promise<Admin
 
 export async function logoutAdmin(): Promise<void> {
   clearStoredAdminSession();
-  await fetch('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
+  await fetch('/api/v1/admin/auth/logout', { method: 'POST' }).catch(() => {});
 }
 
 export async function getValidAdminToken(): Promise<string> {
@@ -80,7 +80,7 @@ export async function getValidAdminToken(): Promise<string> {
   }
 
   // Try refreshing via server endpoint (works with stored refresh_token or HttpOnly cookie)
-  const refreshRes = await fetch('/api/admin/auth/refresh', {
+  const refreshRes = await fetch('/api/v1/admin/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken: stored?.refresh_token || '' }),
@@ -98,7 +98,7 @@ export async function getValidAdminToken(): Promise<string> {
   }
 
   // Fallback: verify existing HttpOnly session cookie if localStorage was empty
-  const sessionRes = await fetch('/api/admin/auth/session');
+  const sessionRes = await fetch('/api/v1/admin/auth/session');
   if (sessionRes.ok) {
     const sessionPayload = (await sessionRes.json().catch(() => ({}))) as {
       ok?: boolean;

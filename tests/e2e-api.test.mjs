@@ -584,7 +584,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
 
   async function verifyEmailViaOtp(email, fullName = 'Test User', clientIp = '10.0.0.1') {
     const beforeCount = sentEmails.length;
-    const sendRes = await fetch(`${appUrl}/api/applications/otp/send`, {
+    const sendRes = await fetch(`${appUrl}/api/v1/applications/otp/send`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -606,7 +606,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.ok(match, `Could not find 6-digit OTP in email:\n${delivered}`);
     const otp = match[1];
 
-    const verifyRes = await fetch(`${appUrl}/api/applications/otp/verify`, {
+    const verifyRes = await fetch(`${appUrl}/api/v1/applications/otp/verify`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -661,7 +661,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     mockSmtpServer?.close();
   });
 
-  it('serves all pages with security headers and noindex on /admin', async () => {
+  it('serves all pages with security headers and supports versioned /api/v1 plus legacy /api compatibility headers', async () => {
     for (const p of ['/', '/status', '/verify', '/success', '/admin/login', '/admin']) {
       const r = await fetch(`${appUrl}${p}`);
       assert.equal(r.status, 200, `Expected 200 for ${p}`);
@@ -671,27 +671,38 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
         assert.equal(r.headers.get('x-robots-tag'), 'noindex, nofollow');
       }
     }
+
+    const v1Status = await fetch(`${appUrl}/api/v1/public/status?q=APP26-NONE`);
+    assert.equal(v1Status.status, 200);
+    assert.equal(v1Status.headers.get('x-api-version'), '1');
+    assert.equal(v1Status.headers.get('deprecation'), null);
+
+    const legacyStatus = await fetch(`${appUrl}/api/public/status?q=APP26-NONE`);
+    assert.equal(legacyStatus.status, 200);
+    assert.equal(legacyStatus.headers.get('x-api-version'), '1');
+    assert.equal(legacyStatus.headers.get('deprecation'), 'true');
+    assert.equal(legacyStatus.headers.get('link'), '</api/v1>; rel="successor-version"');
   });
 
   it('rejects all unauthenticated admin API requests with 401 and no-store cache headers', async () => {
     for (const [method, p] of [
-      ['GET', '/api/admin/applications'],
-      ['GET', '/api/admin/auth/session'],
-      ['PATCH', '/api/admin/applications/123'],
-      ['DELETE', '/api/admin/applications/123'],
-      ['POST', '/api/admin/applications/123/approve'],
-      ['POST', '/api/admin/applications/123/reject'],
-      ['POST', '/api/admin/applications/123/renew'],
-      ['POST', '/api/admin/applications/123/remind-renewal'],
-      ['POST', '/api/admin/applications/123/regenerate-card'],
-      ['POST', '/api/admin/applications/123/retry-email'],
-      ['POST', '/api/admin/files/signed-url'],
-      ['GET', '/api/admin/reports/weekly'],
-      ['GET', '/api/cron/renewal-reminders'],
+      ['GET', '/api/v1/admin/applications'],
+      ['GET', '/api/v1/admin/auth/session'],
+      ['PATCH', '/api/v1/admin/applications/123'],
+      ['DELETE', '/api/v1/admin/applications/123'],
+      ['POST', '/api/v1/admin/applications/123/approve'],
+      ['POST', '/api/v1/admin/applications/123/reject'],
+      ['POST', '/api/v1/admin/applications/123/remind-renewal'],
+      ['POST', '/api/v1/admin/applications/123/regenerate-card'],
+      ['POST', '/api/v1/admin/applications/123/retry-email'],
+      ['POST', '/api/v1/admin/files/signed-url'],
+      ['GET', '/api/v1/admin/reports/weekly'],
+      ['GET', '/api/v1/cron/renewal-reminders'],
     ]) {
       const r = await fetch(`${appUrl}${p}`, { method });
       assert.equal(r.status, 401, `Expected 401 on unauth ${method} ${p}`);
       assert.match(r.headers.get('cache-control') || '', /no-store/);
+      assert.equal(r.headers.get('x-api-version'), '1');
     }
   });
 
@@ -700,13 +711,13 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     badPathFd.append('bucket', 'selfie');
     badPathFd.append('path', '../etc/passwd');
     badPathFd.append('file', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'a.jpg');
-    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: badPathFd })).status, 400);
+    assert.equal((await fetch(`${appUrl}/api/v1/applications/upload`, { method: 'POST', body: badPathFd })).status, 400);
 
     const badMimeFd = new FormData();
     badMimeFd.append('bucket', 'selfie');
     badMimeFd.append('path', 'APP26-BAD1/selfie.jpg');
     badMimeFd.append('file', new Blob(['#!/bin/sh'], { type: 'application/x-sh' }), 'evil.sh');
-    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: badMimeFd })).status, 400);
+    assert.equal((await fetch(`${appUrl}/api/v1/applications/upload`, { method: 'POST', body: badMimeFd })).status, 400);
 
     // Partial failure cleanup: selfie succeeds, payment-screenshots fails -> selfie must be rolled back AND verification must be released!
     const { verificationToken: rollbackEmailToken } = await verifyEmailViaOtp(
@@ -731,11 +742,11 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     partialFd.append('selfieFile', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'selfie.jpg');
     partialFd.append('paymentFile', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
 
-    const failRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: partialFd });
+    const failRes = await fetch(`${appUrl}/api/v1/applications/submit`, { method: 'POST', body: partialFd });
     assert.equal(failRes.status, 500);
     assert.equal(storageObjects.has('selfie/APP26-FAIL01/selfie.jpg'), false);
     // Recoverable workflow: verification record was released so rollback@example.com can retry!
-    const rollbackRetryRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: partialFd });
+    const rollbackRetryRes = await fetch(`${appUrl}/api/v1/applications/submit`, { method: 'POST', body: partialFd });
     assert.equal(rollbackRetryRes.status, 200);
     const rollbackRowIdx = dbRows.findIndex((r) => r.application_id === 'APP26-FAIL01');
     if (rollbackRowIdx >= 0) dbRows.splice(rollbackRowIdx, 1);
@@ -746,7 +757,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     const secEmail = 'security.audit@example.com';
 
     // Invalid email -> 400 INVALID_EMAIL
-    const badEmailRes = await fetch(`${appUrl}/api/applications/otp/send`, {
+    const badEmailRes = await fetch(`${appUrl}/api/v1/applications/otp/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: 'not-an-email' }),
@@ -756,7 +767,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(badEmailJson.code, 'INVALID_EMAIL');
 
     // Issue first challenge
-    const s1 = await fetch(`${appUrl}/api/applications/otp/send`, {
+    const s1 = await fetch(`${appUrl}/api/v1/applications/otp/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail, fullName: 'Sec Test' }),
@@ -767,12 +778,12 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
 
     // Immediate/parallel resend within 60s -> 429 RESEND_COOLDOWN
     const [cd1, cd2] = await Promise.all([
-      fetch(`${appUrl}/api/applications/otp/resend`, {
+      fetch(`${appUrl}/api/v1/applications/otp/resend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
         body: JSON.stringify({ email: secEmail }),
       }),
-      fetch(`${appUrl}/api/applications/otp/resend`, {
+      fetch(`${appUrl}/api/v1/applications/otp/resend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
         body: JSON.stringify({ email: secEmail }),
@@ -787,7 +798,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     // Email delivery failure cleans up failed challenge
     otpChallenges.find((c) => c.id === ch1).lastSentAtMs -= 61_000;
     failSmtpOnce = true;
-    const mailFailRes = await fetch(`${appUrl}/api/applications/otp/resend`, {
+    const mailFailRes = await fetch(`${appUrl}/api/v1/applications/otp/resend`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail }),
@@ -797,7 +808,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(otpChallenges.filter((c) => c.email === secEmail).length, 1);
 
     // Issue second challenge -> invalidates ch1
-    const s2 = await fetch(`${appUrl}/api/applications/otp/resend`, {
+    const s2 = await fetch(`${appUrl}/api/v1/applications/otp/resend`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail }),
@@ -807,7 +818,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     const ch2 = s2Json.data.challengeId;
 
     // Using invalidated ch1 must fail
-    const staleTry = await fetch(`${appUrl}/api/applications/otp/verify`, {
+    const staleTry = await fetch(`${appUrl}/api/v1/applications/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail, otp: '123456', challengeId: ch1 }),
@@ -819,7 +830,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     const realOtp2 = lastDelivered.match(/Your 6-digit verification code:\s*(\d{6})/)[1];
     const wrongOtp2 = realOtp2 === '000000' ? '111111' : '000000';
     for (let i = 0; i < 4; i++) {
-      const r = await fetch(`${appUrl}/api/applications/otp/verify`, {
+      const r = await fetch(`${appUrl}/api/v1/applications/otp/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
         body: JSON.stringify({ email: secEmail, otp: wrongOtp2, challengeId: ch2 }),
@@ -827,7 +838,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
       assert.equal(r.status, 400);
       assert.equal((await r.json()).code, 'INVALID_OTP');
     }
-    const fifthTry = await fetch(`${appUrl}/api/applications/otp/verify`, {
+    const fifthTry = await fetch(`${appUrl}/api/v1/applications/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail, otp: wrongOtp2, challengeId: ch2 }),
@@ -835,7 +846,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(fifthTry.status, 429);
     assert.equal((await fifthTry.json()).code, 'MAX_ATTEMPTS_EXCEEDED');
 
-    const sixthTryEvenCorrect = await fetch(`${appUrl}/api/applications/otp/verify`, {
+    const sixthTryEvenCorrect = await fetch(`${appUrl}/api/v1/applications/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail, otp: realOtp2, challengeId: ch2 }),
@@ -845,7 +856,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
 
     // Issue 3rd challenge after cooldown -> exceeds hourly limit on 4th
     otpChallenges.find((c) => c.id === ch2).lastSentAtMs -= 61_000;
-    const s3 = await fetch(`${appUrl}/api/applications/otp/resend`, {
+    const s3 = await fetch(`${appUrl}/api/v1/applications/otp/resend`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail }),
@@ -854,7 +865,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     const ch3 = (await s3.json()).data.challengeId;
 
     otpChallenges.find((c) => c.id === ch3).lastSentAtMs -= 61_000;
-    const s4 = await fetch(`${appUrl}/api/applications/otp/resend`, {
+    const s4 = await fetch(`${appUrl}/api/v1/applications/otp/resend`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': testIp },
       body: JSON.stringify({ email: secEmail }),
@@ -863,9 +874,9 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal((await s4.json()).code, 'RATE_LIMIT_EXCEEDED');
 
     // Verify cleanup endpoint rejects unauth (401) and deletes only expired records (>24h)
-    assert.equal((await fetch(`${appUrl}/api/cron/otp-cleanup`, { method: 'POST' })).status, 401);
+    assert.equal((await fetch(`${appUrl}/api/v1/cron/otp-cleanup`, { method: 'POST' })).status, 401);
     otpChallenges.find((c) => c.id === ch1).expiresAtMs = Date.now() - 25 * 3600 * 1000;
-    const cleanupRes = await fetch(`${appUrl}/api/cron/otp-cleanup`, {
+    const cleanupRes = await fetch(`${appUrl}/api/v1/cron/otp-cleanup`, {
       method: 'POST',
       headers: { Authorization: 'Bearer e2e-cron-cleanup-secret-123' },
     });
@@ -896,13 +907,13 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     fd.append('paymentFile', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
 
     // Without email OTP verification -> 400 INVALID_VERIFICATION
-    const unverifiedRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: fd });
+    const unverifiedRes = await fetch(`${appUrl}/api/v1/applications/submit`, { method: 'POST', body: fd });
     assert.equal(unverifiedRes.status, 400);
     assert.equal((await unverifiedRes.json()).code, 'INVALID_VERIFICATION');
 
     // Verify OTP and verify single-use OTP challenge cannot be verified twice
     const { verificationToken, otp, challengeId } = await verifyEmailViaOtp('ravi@example.com', 'Ravi Kumar', '10.0.0.4');
-    const replayOtpRes = await fetch(`${appUrl}/api/applications/otp/verify`, {
+    const replayOtpRes = await fetch(`${appUrl}/api/v1/applications/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': '10.0.0.4' },
       body: JSON.stringify({ email: 'ravi@example.com', otp, challengeId }),
@@ -912,12 +923,12 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     // Verified token for a different email -> 400
     fd.set('verificationToken', verificationToken);
     fd.set('email', 'different@example.com');
-    const mismatchedRes = await fetch(`${appUrl}/api/applications/submit`, { method: 'POST', body: fd });
+    const mismatchedRes = await fetch(`${appUrl}/api/v1/applications/submit`, { method: 'POST', body: fd });
     assert.equal(mismatchedRes.status, 400);
 
     // Matching email + verified token -> 200
     fd.set('email', 'ravi@example.com');
-    const res = await fetch(`${appUrl}/api/applications/submit`, {
+    const res = await fetch(`${appUrl}/api/v1/applications/submit`, {
       method: 'POST',
       headers: { 'x-vercel-forwarded-for': '10.0.0.5' },
       body: fd,
@@ -932,7 +943,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     for (const [k, v] of fd.entries()) {
       replaySubmitFd.set(k, k === 'applicationId' ? 'APP26-REPLAY' : v);
     }
-    const replaySubmitRes = await fetch(`${appUrl}/api/applications/submit`, {
+    const replaySubmitRes = await fetch(`${appUrl}/api/v1/applications/submit`, {
       method: 'POST',
       headers: { 'x-vercel-forwarded-for': '10.0.0.6' },
       body: replaySubmitFd,
@@ -941,7 +952,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal((await replaySubmitRes.json()).code, 'VERIFICATION_ALREADY_USED');
 
     // Same applicationId network retry remains idempotent -> 200 duplicate: true
-    const dupRes = await fetch(`${appUrl}/api/applications/submit`, {
+    const dupRes = await fetch(`${appUrl}/api/v1/applications/submit`, {
       method: 'POST',
       headers: { 'x-vercel-forwarded-for': '10.0.0.7' },
       body: fd,
@@ -951,11 +962,11 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(dupJson.duplicate, true);
 
     // Public status lookup by APP ID and mobile
-    const st1 = await (await fetch(`${appUrl}/api/public/status?q=${appId}`)).json();
+    const st1 = await (await fetch(`${appUrl}/api/v1/public/status?q=${appId}`)).json();
     assert.equal(st1.member.full_name, 'Ravi Kumar');
     assert.equal(st1.member.payment_amount, 1000);
     assert.equal(st1.member.membership_duration_years, 10);
-    const st2 = await (await fetch(`${appUrl}/api/public/status?q=9876543210`)).json();
+    const st2 = await (await fetch(`${appUrl}/api/v1/public/status?q=9876543210`)).json();
     assert.equal(st2.member.application_id, appId);
     // Sensitive fields must NOT be exposed in public status
     assert.equal(st1.member.email, undefined);
@@ -964,14 +975,14 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
   });
 
   it('authenticates admin via server proxy, validates filters, and updates member details', async () => {
-    const badLogin = await fetch(`${appUrl}/api/admin/auth/login`, {
+    const badLogin = await fetch(`${appUrl}/api/v1/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: ADMIN_EMAIL, password: 'wrong' }),
     });
     assert.equal(badLogin.status, 401);
 
-    const loginRes = await fetch(`${appUrl}/api/admin/auth/login`, {
+    const loginRes = await fetch(`${appUrl}/api/v1/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASS }),
@@ -983,14 +994,14 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.ok(cookieHeader.includes('cf_admin_access_token='));
 
     assert.equal(
-      (await fetch(`${appUrl}/api/admin/auth/session`, { headers: { Cookie: cookieHeader } })).status,
+      (await fetch(`${appUrl}/api/v1/admin/auth/session`, { headers: { Cookie: cookieHeader } })).status,
       200
     );
 
     // Invalid filter param -> 400
     assert.equal(
       (
-        await fetch(`${appUrl}/api/admin/applications?paymentStatus=bogus`, {
+        await fetch(`${appUrl}/api/v1/admin/applications?paymentStatus=bogus`, {
           headers: { Authorization: `Bearer ${token}` },
         })
       ).status,
@@ -998,7 +1009,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     );
 
     const listJson = await (
-      await fetch(`${appUrl}/api/admin/applications`, { headers: { Authorization: `Bearer ${token}` } })
+      await fetch(`${appUrl}/api/v1/admin/applications`, { headers: { Authorization: `Bearer ${token}` } })
     ).json();
     assert.equal(listJson.members.length, 1);
     assert.equal(listJson.members[0].hospital_name, 'NIMS Hyderabad');
@@ -1008,7 +1019,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     // PATCH invalid mobile -> 400
     assert.equal(
       (
-        await fetch(`${appUrl}/api/admin/applications/${memberDbId}`, {
+        await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({
@@ -1027,7 +1038,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     );
 
     // PATCH valid -> 200
-    const editRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}`, {
+    const editRes = await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
@@ -1052,7 +1063,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     // Invalid weekly report range -> 400
     assert.equal(
       (
-        await fetch(`${appUrl}/api/admin/reports/weekly?range=invalid`, {
+        await fetch(`${appUrl}/api/v1/admin/reports/weekly?range=invalid`, {
           headers: { Authorization: `Bearer ${token}` },
         })
       ).status,
@@ -1060,7 +1071,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     );
 
     // Valid weekly Excel report download -> 200 XLSX
-    const reportRes = await fetch(`${appUrl}/api/admin/reports/weekly?range=7d`, {
+    const reportRes = await fetch(`${appUrl}/api/v1/admin/reports/weekly?range=7d`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(reportRes.status, 200);
@@ -1079,7 +1090,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
   });
 
   it('handles reject -> resubmit payment -> concurrent approval collision retry -> regenerate card -> verify -> delete', async () => {
-    const rejectRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/reject`, {
+    const rejectRes = await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ rejectionReason: 'Blurry UTR' }),
@@ -1089,7 +1100,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     // Path mismatch on resubmit -> 400
     assert.equal(
       (
-        await fetch(`${appUrl}/api/applications/resubmit-payment`, {
+        await fetch(`${appUrl}/api/v1/applications/resubmit-payment`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ applicationId: appId, paymentScreenshotPath: 'OTHER/payment.jpg' }),
@@ -1103,11 +1114,11 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     upFd.append('bucket', 'payment-screenshots');
     upFd.append('path', retryPath);
     upFd.append('file', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
-    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: upFd })).status, 200);
+    assert.equal((await fetch(`${appUrl}/api/v1/applications/upload`, { method: 'POST', body: upFd })).status, 200);
 
     assert.equal(
       (
-        await fetch(`${appUrl}/api/applications/resubmit-payment`, {
+        await fetch(`${appUrl}/api/v1/applications/resubmit-payment`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ applicationId: appId, paymentScreenshotPath: retryPath }),
@@ -1118,7 +1129,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
 
     // Simulate concurrent member_id collision on first update attempt
     simulateMemberIdCollisionOnce = true;
-    const approveRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/approve`, {
+    const approveRes = await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ deferPdf: true }),
@@ -1137,7 +1148,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     regenFd.append('pdfFile', new Blob([TINY_PDF], { type: 'application/pdf' }), 'card.pdf');
     regenFd.append('sendEmail', 'true');
     regenFd.append('asyncEmail', 'false');
-    const regenRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/regenerate-card`, {
+    const regenRes = await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}/regenerate-card`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: regenFd,
@@ -1149,118 +1160,17 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(targetRow.email_status, 'failed');
 
     // Public verify
-    const verifyRes = await fetch(`${appUrl}/api/public/verify?id=${assignedMemberId}`);
+    const verifyRes = await fetch(`${appUrl}/api/v1/public/verify?id=${assignedMemberId}`);
     const verifyJson = await verifyRes.json();
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyJson.member.card_status, 'Active');
     assert.equal(verifyJson.member.email, undefined);
 
-    // Renewal workflow: bad member -> 404, upload + submit -> 200, duplicate -> 409, reject -> resubmit -> deactivate -> admin renew -> verify Active
-    assert.equal(
-      (
-        await fetch(`${appUrl}/api/applications/renew`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: 'CF269999',
-            plan: '1_year',
-            paymentScreenshotPath: 'CF269999-renew-1/payment.jpg',
-          }),
-        })
-      ).status,
-      404
-    );
-
-    const renewPath1 = `${assignedMemberId}-renew-1/payment.jpg`;
-    const renewFd1 = new FormData();
-    renewFd1.append('bucket', 'payment-screenshots');
-    renewFd1.append('path', renewPath1);
-    renewFd1.append('file', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
-    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: renewFd1 })).status, 200);
-
-    const submitRenew1 = await fetch(`${appUrl}/api/applications/renew`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        identifier: assignedMemberId,
-        plan: '1_year',
-        paymentScreenshotPath: renewPath1,
-      }),
-    });
-    assert.equal(submitRenew1.status, 200);
-
-    // Duplicate while pending -> 409
-    assert.equal(
-      (
-        await fetch(`${appUrl}/api/applications/renew`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: assignedMemberId,
-            plan: '1_year',
-            paymentScreenshotPath: renewPath1,
-          }),
-        })
-      ).status,
-      409
-    );
-
-    // Admin rejects renewal screenshot -> preserves existing active member_id & marks renewal_status rejected
-    const rejectRenewRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/renew`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action: 'reject', rejectionReason: 'Renewal UTR unclear' }),
-    });
-    assert.equal(rejectRenewRes.status, 200);
-    assert.equal(dbRows.find((r) => r.id === memberDbId).renewal_status, 'rejected');
-
-    // Member uploads new renewal screenshot
-    const renewPath2 = `${assignedMemberId}-renew-2/payment.jpg`;
-    const renewFd2 = new FormData();
-    renewFd2.append('bucket', 'payment-screenshots');
-    renewFd2.append('path', renewPath2);
-    renewFd2.append('file', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'payment.jpg');
-    assert.equal((await fetch(`${appUrl}/api/applications/upload`, { method: 'POST', body: renewFd2 })).status, 200);
-
-    assert.equal(
-      (
-        await fetch(`${appUrl}/api/applications/renew`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: assignedMemberId,
-            plan: '1_year',
-            paymentScreenshotPath: renewPath2,
-          }),
-        })
-      ).status,
-      200
-    );
-
-    // Simulate member marked inactive before admin approves renewal -> verify Revoked -> admin approves renewal -> reactivates to Active
-    dbRows.find((r) => r.id === memberDbId).status = 'inactive';
-    const revokedCheck = await (await fetch(`${appUrl}/api/public/verify?id=${assignedMemberId}`)).json();
-    assert.equal(revokedCheck.member.card_status, 'Revoked');
-
-    const approveRenewRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/renew`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action: 'approve', plan: '1_year' }),
-    });
-    const approveRenewJson = await approveRenewRes.json();
-    assert.equal(approveRenewRes.status, 200, JSON.stringify(approveRenewJson));
-    assert.equal(approveRenewJson.renewalCount, 1);
-    assert.equal(approveRenewJson.durationYears, 1);
-    assert.equal(approveRenewJson.paymentAmount, 250);
-
-    const reactivatedCheck = await (await fetch(`${appUrl}/api/public/verify?id=${assignedMemberId}`)).json();
-    assert.equal(reactivatedCheck.member.card_status, 'Active');
-
-    // Expiry reminder flow: set card expiring in 10 days -> cron dryRun -> cron send -> idempotent 0 -> single manual send -> renew clears flags
+    // Expiry reminder flow: set card expiring in 10 days -> cron dryRun -> cron send -> idempotent 0 -> single manual send
     const memberRow = dbRows.find((r) => r.id === memberDbId);
     memberRow.expires_at = new Date(Date.now() + 10 * 24 * 3600 * 1000).toISOString();
 
-    const dryRunRes = await fetch(`${appUrl}/api/cron/renewal-reminders?daysBefore=30&dryRun=true`, {
+    const dryRunRes = await fetch(`${appUrl}/api/v1/cron/renewal-reminders?daysBefore=30&dryRun=true`, {
       headers: { Authorization: 'Bearer e2e-cron-cleanup-secret-123' },
     });
     const dryRunJson = await dryRunRes.json();
@@ -1269,7 +1179,7 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(dryRunJson.sentCount, 0);
 
     const beforeReminderEmails = sentEmails.length;
-    const sendBatchRes = await fetch(`${appUrl}/api/cron/renewal-reminders`, {
+    const sendBatchRes = await fetch(`${appUrl}/api/v1/cron/renewal-reminders`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1281,10 +1191,10 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(sendBatchRes.status, 200);
     assert.equal(sendBatchJson.sentCount, 1);
     assert.equal(sentEmails.length, beforeReminderEmails + 1);
-    assert.match(sentEmails[sentEmails.length - 1].raw, /Membership Renewal Reminder/);
+    assert.match(sentEmails[sentEmails.length - 1].raw, /Membership Expiry Reminder/);
 
     // Running batch again immediately must not double-send to the same member
-    const repeatBatchRes = await fetch(`${appUrl}/api/cron/renewal-reminders`, {
+    const repeatBatchRes = await fetch(`${appUrl}/api/v1/cron/renewal-reminders`, {
       method: 'POST',
       headers: { Authorization: 'Bearer e2e-cron-cleanup-secret-123' },
       body: JSON.stringify({ daysBefore: 30 }),
@@ -1293,27 +1203,17 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
     assert.equal(repeatBatchJson.sentCount, 0);
 
     // Admin single-member manual reminder works and records timestamp
-    const manualRemindRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/remind-renewal`, {
+    const manualRemindRes = await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}/remind-renewal`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(manualRemindRes.status, 200);
     assert.ok(memberRow.renewal_reminder_30d_sent_at);
 
-    // Subsequent renewal approval resets reminder timestamps cleanly
-    const renewResetRes = await fetch(`${appUrl}/api/admin/applications/${memberDbId}/renew`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action: 'approve', plan: '1_year' }),
-    });
-    assert.equal(renewResetRes.status, 200);
-    assert.equal(memberRow.renewal_reminder_30d_sent_at, null);
-    assert.equal(memberRow.renewal_reminder_expired_sent_at, null);
-
     // Delete & logout
     assert.equal(
       (
-        await fetch(`${appUrl}/api/admin/applications/${memberDbId}`, {
+        await fetch(`${appUrl}/api/v1/admin/applications/${memberDbId}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` },
         })
@@ -1321,6 +1221,6 @@ describe('End-to-End Application, Auth, Security & Admin Workflows', () => {
       200
     );
     assert.equal(storageObjects.has(`cards/${assignedMemberId}/card.pdf`), false);
-    assert.equal((await fetch(`${appUrl}/api/admin/auth/logout`, { method: 'POST' })).status, 200);
+    assert.equal((await fetch(`${appUrl}/api/v1/admin/auth/logout`, { method: 'POST' })).status, 200);
   });
 });

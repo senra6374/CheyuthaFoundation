@@ -8,7 +8,6 @@ import { uploadPaymentScreenshot } from '@/lib/utils/upload-files';
 import { formatDate, formatLongDate } from '@/lib/utils/format';
 import { getMembershipStateSummary } from '@/lib/renewal';
 import type { Member } from '@/types/member';
-import { MembershipRenewalBox } from './MembershipRenewalBox';
 import styles from './StatusTracker.module.css';
 
 const ALLOWED_PAYMENT_TYPES = [
@@ -40,7 +39,7 @@ export function StatusTracker() {
   const [resubmitSuccess, setResubmitSuccess] = useState<string | null>(null);
 
   const fetchStatus = useCallback(async (rawInput: string) => {
-    const res = await fetch(`/api/public/status?q=${encodeURIComponent(rawInput)}`);
+    const res = await fetch(`/api/v1/public/status?q=${encodeURIComponent(rawInput)}`);
     const payload = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       member?: Member | null;
@@ -161,7 +160,7 @@ export function StatusTracker() {
         ext
       );
 
-      const res = await fetch('/api/applications/resubmit-payment', {
+      const res = await fetch('/api/v1/applications/resubmit-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -286,20 +285,11 @@ export function StatusTracker() {
                   <span className={styles.summaryLabel}>Valid Until</span>
                   <span className={styles.summaryValue}>
                     {formatLongDate(member.expires_at)} ({durationLower})
-                    {member.renewal_count ? ` • Renewed ${member.renewal_count}×` : ''}
                   </span>
                 </div>
               </>
             )}
           </div>
-
-          {isApproved && member.member_id && (
-            <MembershipRenewalBox
-              key={`${member.id}-${member.renewal_status || 'none'}-${member.renewal_count || 0}`}
-              member={member}
-              onRenewalSubmitted={lookupApplication}
-            />
-          )}
 
           {isRejected && (
             <div className={styles.rejectionBox}>
