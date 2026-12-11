@@ -219,6 +219,10 @@ export function EmailOtpVerification({
       }
       setDigits(next);
       focusDigit(Math.min(5, clean.length - 1));
+      const fullCode = next.join('');
+      if (fullCode.length === 6 && expirySec > 0) {
+        void verifyOtp(fullCode);
+      }
       return;
     }
 
@@ -228,6 +232,11 @@ export function EmailOtpVerification({
 
     if (clean && idx < 5) {
       focusDigit(idx + 1);
+    } else if (clean) {
+      const fullCode = next.join('');
+      if (fullCode.length === 6 && expirySec > 0) {
+        void verifyOtp(fullCode);
+      }
     }
   };
 
@@ -263,6 +272,9 @@ export function EmailOtpVerification({
     }
     setDigits(next);
     focusDigit(Math.min(5, pasted.length - 1));
+    if (pasted.length === 6 && expirySec > 0) {
+      void verifyOtp(pasted);
+    }
   };
 
   const handleChangeEmailClick = () => {

@@ -48,6 +48,9 @@ export function clearStoredAdminSession(): void {
   } catch {
     // Ignore
   }
+  if (typeof document !== 'undefined') {
+    document.cookie = 'cf_admin_hint=; Path=/; Max-Age=0; SameSite=Lax';
+  }
 }
 
 export async function loginAdmin(email: string, password: string): Promise<AdminSession> {

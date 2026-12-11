@@ -28,12 +28,7 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = createServerSupabaseClient(admin.token);
-    let q = supabase
-      .from('members')
-      .select(
-        'id, application_id, member_id, full_name, gender, age, relation, mobile_number, email, address, any_query, hospital_name, doctor_name, aadhar_path, selfie_path, payment_screenshot_path, card_pdf_path, payment_amount, membership_duration_years, payment_status, membership_status, rejection_reason, status, email_status, email_error, verified_at, approved_at, rejected_at, issued_at, expires_at, verified_by, renewal_reminder_30d_sent_at, renewal_reminder_expired_sent_at, created_at, updated_at'
-      )
-      .order('created_at', { ascending: false });
+    let q = supabase.from('members').select('*').order('created_at', { ascending: false });
 
     if (paymentStatus) q = q.eq('payment_status', paymentStatus);
     if (membershipStatus) q = q.eq('membership_status', membershipStatus);

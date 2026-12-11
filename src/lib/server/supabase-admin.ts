@@ -41,20 +41,6 @@ export const ADMIN_ACCESS_COOKIE = 'cf_admin_access_token';
 export const ADMIN_REFRESH_COOKIE = 'cf_admin_refresh_token';
 export const ADMIN_HINT_COOKIE = 'cf_admin_hint';
 
-const clientCache = new Map<string, SupabaseClient>();
-
-function getCachedClient(url: string, key: string): SupabaseClient {
-  const cacheKey = `${url}::${key}`;
-  let client = clientCache.get(cacheKey);
-  if (!client) {
-    client = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    clientCache.set(cacheKey, client);
-  }
-  return client;
-}
-
 export function isSupabaseNetworkError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   const cause = err instanceof Error && 'cause' in err ? String((err as { cause?: unknown }).cause) : '';
@@ -82,17 +68,17 @@ export function createServerSupabaseClient(accessToken?: string): SupabaseClient
   const hasServiceRole = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim());
   const useUserToken = Boolean(accessToken && !hasServiceRole);
 
-  if (!useUserToken) {
-    return getCachedClient(url, key);
-  }
-
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    },
+    ...(useUserToken
+      ? {
+          global: {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          },
+        }
+      : {}),
   });
 }
 
@@ -122,7 +108,9 @@ export function createServiceRoleSupabaseClient(): SupabaseClient {
     throw new ServerConfigError('Invalid SUPABASE_URL protocol.');
   }
 
-  return getCachedClient(url, serviceKey);
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 
 export async function verifyAdminRequest(

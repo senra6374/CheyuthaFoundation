@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import {
   createServiceRoleSupabaseClient,
   ServerConfigError,
@@ -73,6 +73,14 @@ export function otpSuccessResponse(
   );
 }
 
+function runInBackground(task: () => Promise<void>) {
+  try {
+    after(() => task().catch(() => {}));
+  } catch {
+    void task().catch(() => {});
+  }
+}
+
 export async function handleIssueOtpRequest(
   request: NextRequest,
   isResend = false
@@ -100,13 +108,6 @@ export async function handleIssueOtpRequest(
     );
   }
 
-  const ipLimited = await checkRateLimit(request, {
-    keyPrefix: isResend ? 'otp-resend-ip' : 'otp-send-ip',
-    limit: 10,
-    windowMs: 60 * 60 * 1000,
-  });
-  if (ipLimited) return ipLimited;
-
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const rawEmail = String(body.email || '').trim();
@@ -116,9 +117,6 @@ export async function handleIssueOtpRequest(
       return otpErrorResponse(400, 'INVALID_EMAIL', 'Please enter a valid email address first.');
     }
 
-    const email = normalizeEmail(rawEmail);
-    const ip = getClientIp(request);
-
     if (!isMailConfigured()) {
       return otpErrorResponse(
         503,
@@ -126,6 +124,16 @@ export async function handleIssueOtpRequest(
         'Email delivery service is currently unavailable. Please try again later.'
       );
     }
+
+    const ipLimited = await checkRateLimit(request, {
+      keyPrefix: isResend ? 'otp-resend-ip' : 'otp-send-ip',
+      limit: 10,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (ipLimited) return ipLimited;
+
+    const email = normalizeEmail(rawEmail);
+    const ip = getClientIp(request);
 
     const challengeId = crypto.randomUUID();
     const otp = generateSecureOtp();
@@ -155,12 +163,14 @@ export async function handleIssueOtpRequest(
 
     if (status === 'COOLDOWN') {
       const waitSec = Math.max(1, Number(row?.retry_after_sec ?? RESEND_COOLDOWN_SECONDS));
-      await logOtpSecurityEvent(supabase, {
-        eventType: 'otp_cooldown_blocked',
-        email,
-        ipAddress: ip,
-        metadata: { retryAfterSeconds: waitSec, isResend },
-      });
+      runInBackground(() =>
+        logOtpSecurityEvent(supabase, {
+          eventType: 'otp_cooldown_blocked',
+          email,
+          ipAddress: ip,
+          metadata: { retryAfterSeconds: waitSec, isResend },
+        })
+      );
       return otpErrorResponse(
         429,
         'RESEND_COOLDOWN',
@@ -173,12 +183,14 @@ export async function handleIssueOtpRequest(
     if (status === 'HOURLY_LIMIT') {
       const waitSec = Math.max(60, Number(row?.retry_after_sec ?? 3600));
       const waitMins = Math.max(1, Math.ceil(waitSec / 60));
-      await logOtpSecurityEvent(supabase, {
-        eventType: 'otp_hourly_limit_exceeded',
-        email,
-        ipAddress: ip,
-        metadata: { retryAfterSeconds: waitSec, isResend },
-      });
+      runInBackground(() =>
+        logOtpSecurityEvent(supabase, {
+          eventType: 'otp_hourly_limit_exceeded',
+          email,
+          ipAddress: ip,
+          metadata: { retryAfterSeconds: waitSec, isResend },
+        })
+      );
       return otpErrorResponse(
         429,
         'RATE_LIMIT_EXCEEDED',
@@ -205,12 +217,15 @@ export async function handleIssueOtpRequest(
       });
     } catch (mailErr) {
       await supabase.rpc('delete_failed_otp_challenge', { p_challenge_id: challengeId });
-      await logOtpSecurityEvent(supabase, {
-        eventType: 'otp_email_delivery_failed',
-        email,
-        ipAddress: ip,
-        metadata: { error: mailErr instanceof Error ? mailErr.message.slice(0, 120) : 'mail_error' },
-      });
+      const errSnippet = mailErr instanceof Error ? mailErr.message.slice(0, 120) : 'mail_error';
+      runInBackground(() =>
+        logOtpSecurityEvent(supabase, {
+          eventType: 'otp_email_delivery_failed',
+          email,
+          ipAddress: ip,
+          metadata: { error: errSnippet },
+        })
+      );
       return otpErrorResponse(
         502,
         'EMAIL_DELIVERY_FAILED',
@@ -218,12 +233,14 @@ export async function handleIssueOtpRequest(
       );
     }
 
-    await logOtpSecurityEvent(supabase, {
-      eventType: isResend ? 'otp_resent' : 'otp_sent',
-      email,
-      ipAddress: ip,
-      metadata: { challengeId },
-    });
+    runInBackground(() =>
+      logOtpSecurityEvent(supabase, {
+        eventType: isResend ? 'otp_resent' : 'otp_sent',
+        email,
+        ipAddress: ip,
+        metadata: { challengeId },
+      })
+    );
 
     const masked = maskEmail(email);
     return otpSuccessResponse(
@@ -273,13 +290,6 @@ export async function handleVerifyOtpRequest(request: NextRequest): Promise<Next
     );
   }
 
-  const ipLimited = await checkRateLimit(request, {
-    keyPrefix: 'otp-verify-ip',
-    limit: 15,
-    windowMs: 15 * 60 * 1000,
-  });
-  if (ipLimited) return ipLimited;
-
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const rawEmail = String(body.email || '').trim();
@@ -289,18 +299,6 @@ export async function handleVerifyOtpRequest(request: NextRequest): Promise<Next
     if (!EMAIL_REGEX.test(rawEmail)) {
       return otpErrorResponse(400, 'INVALID_EMAIL', 'Please enter a valid email address.');
     }
-
-    const email = normalizeEmail(rawEmail);
-    const ip = getClientIp(request);
-
-    const emailLimited = await checkRateLimit(request, {
-      keyPrefix: 'otp-verify-email',
-      keySuffix: email,
-      perSuffixOnly: true,
-      limit: 10,
-      windowMs: 15 * 60 * 1000,
-    });
-    if (emailLimited) return emailLimited;
 
     if (!isValidUuid(challengeId)) {
       return otpErrorResponse(
@@ -313,6 +311,26 @@ export async function handleVerifyOtpRequest(request: NextRequest): Promise<Next
     if (!/^\d{6}$/.test(otp)) {
       return otpErrorResponse(400, 'INVALID_OTP', 'Please enter the 6-digit verification code.');
     }
+
+    const email = normalizeEmail(rawEmail);
+    const ip = getClientIp(request);
+
+    const [ipLimited, emailLimited] = await Promise.all([
+      checkRateLimit(request, {
+        keyPrefix: 'otp-verify-ip',
+        limit: 15,
+        windowMs: 15 * 60 * 1000,
+      }),
+      checkRateLimit(request, {
+        keyPrefix: 'otp-verify-email',
+        keySuffix: email,
+        perSuffixOnly: true,
+        limit: 10,
+        windowMs: 15 * 60 * 1000,
+      }),
+    ]);
+    if (ipLimited) return ipLimited;
+    if (emailLimited) return emailLimited;
 
     const { data: claimData, error: claimErr } = await supabase.rpc('claim_email_otp_attempt', {
       p_challenge_id: challengeId,
@@ -348,12 +366,14 @@ export async function handleVerifyOtpRequest(request: NextRequest): Promise<Next
     }
 
     if (claimStatus === 'MAX_ATTEMPTS') {
-      await logOtpSecurityEvent(supabase, {
-        eventType: 'otp_max_attempts_blocked',
-        email,
-        ipAddress: ip,
-        metadata: { challengeId },
-      });
+      runInBackground(() =>
+        logOtpSecurityEvent(supabase, {
+          eventType: 'otp_max_attempts_blocked',
+          email,
+          ipAddress: ip,
+          metadata: { challengeId },
+        })
+      );
       return otpErrorResponse(
         429,
         'MAX_ATTEMPTS_EXCEEDED',
@@ -374,12 +394,14 @@ export async function handleVerifyOtpRequest(request: NextRequest): Promise<Next
 
     if (!isMatch) {
       const remaining = Math.max(0, Number(claim.attempts_remaining ?? 0));
-      await logOtpSecurityEvent(supabase, {
-        eventType: 'otp_incorrect_attempt',
-        email,
-        ipAddress: ip,
-        metadata: { challengeId, attemptsRemaining: remaining },
-      });
+      runInBackground(() =>
+        logOtpSecurityEvent(supabase, {
+          eventType: 'otp_incorrect_attempt',
+          email,
+          ipAddress: ip,
+          metadata: { challengeId, attemptsRemaining: remaining },
+        })
+      );
 
       if (remaining === 0) {
         return otpErrorResponse(
@@ -442,12 +464,14 @@ export async function handleVerifyOtpRequest(request: NextRequest): Promise<Next
       );
     }
 
-    await logOtpSecurityEvent(supabase, {
-      eventType: 'otp_verified',
-      email,
-      ipAddress: ip,
-      metadata: { challengeId, verificationId },
-    });
+    runInBackground(() =>
+      logOtpSecurityEvent(supabase, {
+        eventType: 'otp_verified',
+        email,
+        ipAddress: ip,
+        metadata: { challengeId, verificationId },
+      })
+    );
 
     return otpSuccessResponse('Email verified successfully', {
       verificationToken,

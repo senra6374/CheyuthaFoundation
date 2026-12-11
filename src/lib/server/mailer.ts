@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer';
 import { escapeHtml } from '@/lib/utils/escapeHtml';
 
 interface MailAttachment {
@@ -114,6 +114,76 @@ function wrapEmailHtml(title: string, bodyHtml: string): string {
 </html>`;
 }
 
+type PooledTransportEntry = {
+  transporter: Transporter;
+  pooled: boolean;
+};
+
+const transporterPool = new Map<string, PooledTransportEntry>();
+
+function isLocalHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+}
+
+function getOrCreateTransporter(
+  cacheKey: string,
+  createFn: (usePool: boolean) => Transporter,
+  usePool: boolean
+): PooledTransportEntry {
+  const existing = transporterPool.get(cacheKey);
+  if (existing) return existing;
+  const entry: PooledTransportEntry = {
+    transporter: createFn(usePool),
+    pooled: usePool,
+  };
+  if (usePool) {
+    transporterPool.set(cacheKey, entry);
+  }
+  return entry;
+}
+
+function isTransientSocketError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code).toLowerCase() : '';
+  return (
+    code === 'econnreset' ||
+    code === 'epipe' ||
+    code === 'etimedout' ||
+    code === 'esocket' ||
+    msg.includes('connection closed') ||
+    msg.includes('unexpected socket close') ||
+    msg.includes('greeting never received') ||
+    msg.includes('econnreset')
+  );
+}
+
+async function sendViaTransporter(
+  cacheKey: string,
+  usePool: boolean,
+  createFn: (pool: boolean) => Transporter,
+  mailOptions: SendMailOptions
+): Promise<string | null> {
+  const entry = getOrCreateTransporter(cacheKey, createFn, usePool);
+  try {
+    const info = await entry.transporter.sendMail(mailOptions);
+    return info.messageId || null;
+  } catch (err) {
+    if (entry.pooled && isTransientSocketError(err)) {
+      transporterPool.delete(cacheKey);
+      try {
+        entry.transporter.close();
+      } catch {
+        // Ignore close failure
+      }
+      const fresh = getOrCreateTransporter(cacheKey, createFn, usePool);
+      const info = await fresh.transporter.sendMail(mailOptions);
+      return info.messageId || null;
+    }
+    throw err;
+  }
+}
+
 async function dispatchMail(payload: MailPayload): Promise<string | null> {
   const provider = resolveMailProvider();
   if (!provider) {
@@ -141,6 +211,7 @@ async function dispatchMail(payload: MailPayload): Promise<string | null> {
           content: a.content.toString('base64'),
         })),
       }),
+      signal: AbortSignal.timeout(8000),
     });
     const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
     if (!res.ok) {
@@ -173,6 +244,7 @@ async function dispatchMail(payload: MailPayload): Promise<string | null> {
             }
           : {}),
       }),
+      signal: AbortSignal.timeout(8000),
     });
     const data = (await res.json().catch(() => ({}))) as { messageId?: string; message?: string };
     if (!res.ok) {
@@ -182,45 +254,66 @@ async function dispatchMail(payload: MailPayload): Promise<string | null> {
   }
 
   if (provider.kind === 'smtp') {
-    const transporter = nodemailer.createTransport({
-      host: provider.host,
-      port: provider.port,
-      secure: provider.secure,
-      auth: { user: provider.user, pass: provider.pass },
-    });
-    const info = await transporter.sendMail({
-      from: provider.from,
+    const usePool = !isLocalHost(provider.host);
+    const key = `smtp::${provider.host}::${provider.port}::${provider.user}`;
+    return sendViaTransporter(
+      key,
+      usePool,
+      (pool) =>
+        nodemailer.createTransport({
+          host: provider.host,
+          port: provider.port,
+          secure: provider.secure,
+          pool,
+          maxConnections: 3,
+          maxMessages: 100,
+          connectionTimeout: 8000,
+          greetingTimeout: 8000,
+          socketTimeout: 12000,
+          auth: { user: provider.user, pass: provider.pass },
+        }),
+      {
+        from: provider.from,
+        to: payload.to,
+        ...(provider.replyTo ? { replyTo: provider.replyTo } : {}),
+        subject: payload.subject,
+        text: payload.text,
+        html: payload.html,
+        attachments: payload.attachments,
+      }
+    );
+  }
+
+  const key = `gmail::${provider.user}`;
+  return sendViaTransporter(
+    key,
+    true,
+    (pool) =>
+      nodemailer.createTransport({
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        pool,
+        maxConnections: 3,
+        maxMessages: 100,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 12000,
+        auth: {
+          user: provider.user,
+          pass: provider.pass,
+        },
+      }),
+    {
+      from: `"${provider.senderName.replace(/"/g, '')}" <${provider.user}>`,
       to: payload.to,
       ...(provider.replyTo ? { replyTo: provider.replyTo } : {}),
       subject: payload.subject,
       text: payload.text,
       html: payload.html,
       attachments: payload.attachments,
-    });
-    return info.messageId || null;
-  }
-
-  const transporter = nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: {
-      user: provider.user,
-      pass: provider.pass,
-    },
-  });
-
-  const info = await transporter.sendMail({
-    from: `"${provider.senderName.replace(/"/g, '')}" <${provider.user}>`,
-    to: payload.to,
-    ...(provider.replyTo ? { replyTo: provider.replyTo } : {}),
-    subject: payload.subject,
-    text: payload.text,
-    html: payload.html,
-    attachments: payload.attachments,
-  });
-
-  return info.messageId || null;
+    }
+  );
 }
 
 export async function sendApplicationReceivedEmail(params: {
