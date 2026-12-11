@@ -1,77 +1,234 @@
-# Cheyutha Foundation — Membership Health Card Platform
+# Cheyutha Foundation – Membership Health Card Platform
 
-Web application for **Cheyutha Foundation for Organ Transplants (Hyderabad)** to manage membership applications, Email OTP verification, manual UPI payment review, official 2-page PDF Membership Health Card generation with QR verification, expiry reminder emails, and weekly Excel reporting.
+A web-based membership management platform built for **Cheyutha Foundation for Organ Transplants, Hyderabad**.
 
----
+The platform handles the complete membership process, from applicant registration and email verification to payment review, membership approval, Health Card generation, and renewal reminders.
+
+It also provides administrators with tools to manage applications, verify payments, issue membership cards, and monitor membership records.
 
 ## Key Features
 
-- **3-Step Membership Registration (`/`)**
-  - Applicant & contact details with optional **Hospital Name** and **Doctor Name** fields.
-  - Mandatory **Email OTP verification** (`6-digit` CSPRNG code, `HMAC-SHA256` signed challenges, `5-minute` expiry, `5` max attempts, `60s` resend cooldown, `3` requests/hour limit, single-use token consumption).
-  - Client-side compression and upload for passport photo (required), Aadhaar photo (optional), and UPI payment proof (JPG/PNG/WebP/PDF).
-  - Choice of **1 Year (`₹250`)** or **10 Years (`₹1,000`)** membership plans with dynamic UPI QR / copyable UPI ID.
-- **Application Status Tracking (`/status`)**
-  - Track review progress by Application ID (`APP26-...`), Member ID (`CF26...`), or registered mobile number.
-  - Download the issued Health Card PDF once approved, or re-upload payment proof if rejected.
-- **Public Card Verification (`/verify`)**
-  - Instant QR / Member ID lookup for hospitals, diagnostic labs, and partners showing **Active**, **Expired**, or **Revoked** status without exposing private contact details.
-- **Admin Dashboard (`/admin`, `/admin/login`)**
-  - Server-proxied Supabase authentication with `HttpOnly` cookies, status/card-state/date filtering, document previewers, payment approval/rejection, inline editing, card preview/regeneration, and email retry.
-  - **Weekly Excel Export (`.xlsx`)** via [`/api/v1/admin/reports/weekly`](src/app/api/admin/reports/weekly/route.ts) with multi-sheet summaries and sanitized records.
-- **Membership Expiry Reminders**
-  - Automated daily cron and manual Admin triggers email members within **30 days of expiry** or **already expired/inactive**, with duplicate-send protection.
+### 1. Membership Registration (`/`)
+
+A simple three-step registration process that guides applicants through membership enrollment.
+
+- Collects personal and contact information.
+- Hospital Name and Doctor Name are optional fields.
+- Requires email verification before registration.
+- Supports two membership plans:
+  - 1 Year – ₹250
+  - 10 Years – ₹1,000
+- Displays the official UPI QR code and UPI ID for payment.
+- Allows applicants to upload their payment screenshot.
+- Supports passport photos, optional Aadhaar photos, and payment proofs.
+
+**Email OTP verification includes:**
+- Secure six-digit OTP generation.
+- HMAC-SHA256 signed verification challenges.
+- Five-minute OTP validity.
+- Maximum five verification attempts.
+- 60-second resend cooldown.
+- Maximum three OTP requests per hour.
+- Single-use verification tokens.
+
+### 2. Application Status Tracking (`/status`)
+
+Applicants can check their membership application status without contacting the foundation.
+
+They can search using:
+- Application ID (`APP26-...`).
+- Member ID (`CF26...`).
+- Registered mobile number.
+
+Depending on the application status, applicants can:
+- Check their application progress.
+- Download their Membership Health Card after approval.
+- Upload a new payment screenshot if their previous payment was rejected.
+
+### 3. Public Health Card Verification (`/verify`)
+
+Hospitals, diagnostic centres, and other authorized partners can verify a membership using the QR code printed on the Health Card or the Member ID.
+
+The verification page displays the current membership status:
+
+- **Active** – Membership is currently valid.
+- **Expired** – Membership validity has ended.
+- **Revoked** – Membership has been cancelled.
+
+Only the information needed to verify membership is displayed. Private contact details are not exposed.
+
+### 4. Admin Dashboard (`/admin`)
+
+A dedicated dashboard for foundation administrators to manage membership applications and records.
+
+Features include:
+
+- Secure admin login and session management.
+- Application search and filtering.
+- Filter by application status, card status, and membership dates.
+- View uploaded applicant documents.
+- Preview payment screenshots.
+- Approve or reject payments.
+- Edit applicant information.
+- Preview and regenerate Membership Health Cards.
+- Retry failed email deliveries.
+- Manage membership records.
+
+Admin authentication is handled through server-side Supabase authentication with HttpOnly cookies.
+
+### 5. Membership Health Card Generation
+
+Once an application is approved, the system generates an official two-page PDF Membership Health Card.
+
+The card includes:
+- Member information.
+- Membership details.
+- Validity dates.
+- QR code for public verification.
+- Official card design.
+
+The generated card is stored in Supabase Storage and made available to the member through the status tracking page.
+
+### 6. Membership Renewal & Expiry Reminders
+
+The system automatically checks membership expiry dates and sends reminder emails.
+
+- Daily automated expiry checks.
+- Reminders for memberships expiring within 30 days.
+- Notifications for already expired or inactive memberships.
+- Duplicate email prevention.
+- Manual reminder triggers through the Admin Dashboard.
+
+### 7. Weekly Excel Reports
+
+Administrators can download weekly membership reports in `.xlsx` format.
+
+The export includes:
+- Membership summaries.
+- Application statistics.
+- Sanitized member records.
+- Multiple sheets for easier reporting.
+
+API endpoint: `/api/v1/admin/reports/weekly`
 
 ---
 
-## Tech Stack
+## Technology Stack
 
-- **Framework:** Next.js 16 (App Router), React 19, TypeScript
-- **Database, Auth & Storage:** Supabase (PostgreSQL with RPCs & RLS, Auth, Storage buckets)
-- **Forms & Validation:** `react-hook-form`, `zod`
-- **Cards, QR & Reports:** `pdf-lib`, `jspdf`, `html2canvas`, `qrcode`, `qrcode.react`, `write-excel-file`
-- **Email Delivery:** `nodemailer` (Gmail SMTP / Custom SMTP), plus Brevo and Resend API support
-- **Observability:** `@vercel/analytics`, `@vercel/speed-insights`
-
----
+| Layer | Technologies |
+|---|---|
+| Frontend | Next.js 16, React 19, TypeScript |
+| Backend | Next.js App Router, API Routes |
+| Database | Supabase PostgreSQL |
+| Authentication | Supabase Auth, HttpOnly Cookies |
+| Storage | Supabase Storage |
+| Validation | Zod, React Hook Form |
+| PDF Generation | pdf-lib, jsPDF, html2canvas |
+| QR Codes | qrcode, qrcode.react |
+| Excel Reports | write-excel-file |
+| Email | Nodemailer, Gmail SMTP, Brevo, Resend |
+| Analytics | Vercel Analytics, Speed Insights |
+| Deployment | Vercel, GitHub Actions |
 
 ## Project Structure
 
 ```text
 src/
 ├── app/
-│   ├── page.tsx                # Public registration landing page
-│   ├── status/page.tsx         # Member application status tracker
-│   ├── verify/page.tsx         # Public QR & Member ID verification
-│   ├── success/page.tsx        # Post-submission confirmation screen
-│   ├── admin/                  # Admin login & verification dashboard
-│   └── api/                    # Backend routes (served canonically at /api/v1/*)
-├── components/                 # UI modules (registration, card, status, verify, admin)
+│   ├── page.tsx
+│   ├── status/
+│   ├── verify/
+│   ├── success/
+│   ├── admin/
+│   └── api/
+│       └── ... API routes
+│
+├── components/
+│   ├── registration/
+│   ├── card/
+│   ├── status/
+│   ├── verify/
+│   └── admin/
+│
 ├── lib/
-│   ├── server/                 # Supabase admin client, OTP service, mailer, PDF, Excel, rate limiter
-│   ├── validators/             # Zod registration schemas
-│   └── utils/                  # Image compression, upload helpers, formatting, PDF helpers
-└── types/                      # Shared TypeScript interfaces
-supabase/migrations/            # Ordered PostgreSQL & Storage migrations (001–006)
-tests/                          # Unit tests and full mocked end-to-end API suite
+│   ├── server/
+│   │   ├── Supabase admin client
+│   │   ├── OTP service
+│   │   ├── Email service
+│   │   ├── PDF generation
+│   │   ├── Excel reports
+│   │   └── Rate limiting
+│   │
+│   ├── validators/
+│   └── utils/
+│
+└── types/
+
+supabase/
+└── migrations/
+    ├── 001_3step_membership_workflow.sql
+    ├── 002_performance_indexes.sql
+    ├── 003_hospital_doctor_and_plans.sql
+    ├── 004_membership_renewal.sql
+    ├── 005_email_otp_security.sql
+    └── 006_renewal_expiry_reminders.sql
+
+tests/
+├── unit.test.mjs
+└── E2E test suite
 ```
 
-### API Versioning
+## API Structure
 
-Canonical API endpoints are mounted under **`/api/v1/*`** via `rewrites` in [next.config.ts](next.config.ts). Unversioned `/api/*` paths remain supported for backward compatibility with `Deprecation` response headers.
+All API endpoints are available under the versioned `/api/v1/` prefix.
 
-- **Public & Applications:** `/api/v1/applications/{otp/send,otp/verify,otp/resend,upload,submit,resubmit-payment}`, `/api/v1/public/{status,verify}`
-- **Admin:** `/api/v1/admin/auth/{login,refresh,session,logout}`, `/api/v1/admin/applications/**`, `/api/v1/admin/files/signed-url`, `/api/v1/admin/reports/weekly`
-- **Cron Jobs:** `/api/v1/cron/otp-cleanup`, `/api/v1/cron/renewal-reminders` (protected by `CRON_SECRET`)
+### Public & Membership APIs
+
+- `/api/v1/applications/otp/send`
+- `/api/v1/applications/otp/verify`
+- `/api/v1/applications/otp/resend`
+- `/api/v1/applications/upload`
+- `/api/v1/applications/submit`
+- `/api/v1/applications/resubmit-payment`
+- `/api/v1/public/status`
+- `/api/v1/public/verify`
+
+### Admin APIs
+
+- `/api/v1/admin/auth/login`
+- `/api/v1/admin/auth/refresh`
+- `/api/v1/admin/auth/session`
+- `/api/v1/admin/auth/logout`
+- `/api/v1/admin/applications/*`
+- `/api/v1/admin/files/signed-url`
+- `/api/v1/admin/reports/weekly`
+
+### Scheduled Tasks
+
+- `/api/v1/cron/otp-cleanup`
+- `/api/v1/cron/renewal-reminders`
+
+Cron endpoints are protected using `CRON_SECRET`.
+
+Unversioned `/api/*` routes are still supported for backward compatibility and return deprecation headers.
 
 ---
 
-## Local Development
+## Local Development Setup
 
 ### Prerequisites
 
-- **Node.js** `20.x` or later
-- A **Supabase** project with Auth, Storage buckets (`selfie`, `aadhar`, `payment-screenshots`, `cards`), and migrations applied
+- Node.js 20 or later.
+- npm.
+- A configured Supabase project.
+- Supabase Auth and Storage enabled.
+
+The following storage buckets are required:
+
+- `selfie`
+- `aadhar`
+- `payment-screenshots`
+- `cards`
 
 ### 1. Install Dependencies
 
@@ -81,37 +238,49 @@ npm install
 
 ### 2. Configure Environment Variables
 
-Copy `.env.example` to `.env.local` and fill in your credentials:
+Create your local environment file:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Generate a strong server-side OTP signing secret (minimum 16 characters; 64-char hex recommended):
+Generate a secure OTP signing secret:
 
 ```bash
 openssl rand -hex 32
 ```
 
-Required variables in `.env.local`:
+Configure the required environment variables:
 
-| Variable | Scope | Purpose |
-|---|---|---|
-| `SUPABASE_URL` | Server | Supabase project URL |
-| `SUPABASE_ANON_KEY` | Server | Supabase publishable/anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server | Service role key for OTP, rate limiting, and storage |
-| `OTP_SECRET` | Server | Dedicated HMAC-SHA256 secret for Email OTP & verification tokens |
-| `GMAIL_USER` / `GMAIL_APP_PASSWORD` | Server | Primary SMTP mail delivery (or configure `RESEND_API_KEY` / `BREVO_API_KEY` / `SMTP_*`) |
-| `CRON_SECRET` | Server | Bearer secret for Vercel cron endpoints |
-| `NEXT_PUBLIC_SUPABASE_URL` | Browser | Public Supabase URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser | Public Supabase anon key |
-| `NEXT_PUBLIC_UPI_ID` / `NEXT_PUBLIC_UPI_PAYEE_NAME` | Browser | Official UPI ID & payee name displayed on payment step |
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Public/anon key used server-side where required |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-side privileged Supabase operations |
+| `OTP_SECRET` | OTP signing and verification |
+| `GMAIL_USER` | Gmail SMTP account |
+| `GMAIL_APP_PASSWORD` | Gmail app password |
+| `CRON_SECRET` | Protects scheduled API endpoints |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase key |
+| `NEXT_PUBLIC_UPI_ID` | Official UPI ID |
+| `NEXT_PUBLIC_UPI_PAYEE_NAME` | UPI payment recipient name |
 
-Optional variables: `NEXT_PUBLIC_UPI_QR_IMAGE_URL`, `ALLOWED_ORIGINS`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.
+Optional configuration:
+
+- `NEXT_PUBLIC_UPI_QR_IMAGE_URL`
+- `ALLOWED_ORIGINS`
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
+- `RESEND_API_KEY`
+- `BREVO_API_KEY`
+- `SMTP_*`
+
+Never expose service-role keys, SMTP credentials, or OTP secrets to the browser.
 
 ### 3. Apply Database Migrations
 
-Run the SQL scripts in `supabase/migrations/` in order inside the **Supabase Dashboard → SQL Editor**:
+Run the SQL migration files in the following order through Supabase Dashboard → SQL Editor:
 
 1. `001_3step_membership_workflow.sql`
 2. `002_performance_indexes.sql`
@@ -120,37 +289,89 @@ Run the SQL scripts in `supabase/migrations/` in order inside the **Supabase Das
 5. `005_email_otp_security.sql`
 6. `006_renewal_expiry_reminders.sql`
 
-### 4. Start Development Server
+### 4. Start the Development Server
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open:
+
+`http://localhost:3000`
 
 ---
 
-## Scripts & Testing
+## Available Scripts
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start development server |
+| `npm run lint` | Check code quality using ESLint |
+| `npm run typecheck` | Run TypeScript checks |
+| `npm test` | Run unit tests |
+| `npm run build` | Create production build |
+| `npm start` | Start production server |
+| `npm run test:e2e` | Run end-to-end API and workflow tests |
+
+For environments where Turbopack cannot access Google Fonts, the production build can be run using:
 
 ```bash
-npm run lint        # ESLint check across src/
-npm run typecheck   # TypeScript compiler check (tsc --noEmit)
-npm test            # Unit test suite (tests/unit.test.mjs)
-npm run build       # Next.js production build
-npm start           # Start production server
-npm run test:e2e    # End-to-end API & workflow tests (requires prior build)
+npx next build --webpack
 ```
-
-*(In environments without outbound internet access for Google Fonts under Turbopack, build with `npx next build --webpack`.)*
 
 ---
 
-## Production Deployment (Vercel & GitHub Actions)
+## Production Deployment
 
-1. **Vercel Environment Variables:** Add all server and `NEXT_PUBLIC_*` variables from `.env.example` (including `CRON_SECRET` and `OTP_SECRET`) in **Vercel → Project Settings → Environment Variables**.
-2. **Vercel Analytics & Speed Insights:** Enable **Web Analytics** and **Speed Insights** tabs in Vercel Dashboard.
-3. **Scheduled Vercel Crons ([vercel.json](vercel.json)):**
-   - `/api/v1/cron/otp-cleanup` runs daily at `02:00 UTC`.
-   - `/api/v1/cron/renewal-reminders` runs daily at `03:30 UTC` (`09:00 IST`).
-4. **Supabase Keep-Alive Workflow ([supabase-keepalive.yml](.github/workflows/supabase-keepalive.yml)):**
-   - Add **`SUPABASE_URL`** and **`SUPABASE_SERVICE_ROLE_KEY`** under **GitHub Repo → Settings → Secrets and variables → Actions → Repository secrets** to keep free-tier Supabase active every 8 hours (`0 3,11,19 * * *`).
+The application is deployed through Vercel, with GitHub Actions handling scheduled maintenance tasks.
+
+### 1. Vercel Environment Configuration
+
+Add all required environment variables from `.env.example` under:
+
+**Vercel → Project Settings → Environment Variables**
+
+Make sure to configure the correct values for Production, Preview, and Development environments.
+
+### 2. Analytics
+
+Enable the following through the Vercel Dashboard:
+
+- Web Analytics.
+- Speed Insights.
+
+### 3. Scheduled Cron Jobs
+
+The scheduled tasks are configured in `vercel.json`.
+
+| Task | Schedule (UTC) | Purpose |
+|---|---|---|
+| OTP Cleanup | Daily at 02:00 | Remove expired OTP records |
+| Renewal Reminders | Daily at 03:30 | Send membership expiry reminders |
+
+The renewal reminder job runs at 09:00 AM IST.
+
+### 4. Supabase Keep-Alive
+
+The GitHub Actions workflow at:
+
+`.github/workflows/supabase-keepalive.yml`
+
+runs every eight hours to maintain database activity for the configured Supabase free-tier project.
+
+Configure these repository secrets:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+
+Location:
+
+**GitHub Repository → Settings → Secrets and variables → Actions → Repository secrets**
+
+---
+
+## Project Goal
+
+The main goal of Cheyutha Foundation's Membership Health Card Platform is to simplify membership registration, reduce manual administrative work, and provide a reliable way for members and healthcare partners to manage and verify membership information.
+
+The platform brings registration, payment verification, membership approval, digital Health Cards, renewal reminders, and administrative reporting together in one place.
