@@ -69,7 +69,12 @@ export async function GET(request: NextRequest) {
     const { startDate, label } = resolveDateRange(range, now);
 
     const supabase = createServerSupabaseClient(admin.token);
-    let q = supabase.from('members').select('*').order('created_at', { ascending: false });
+    let q = supabase
+      .from('members')
+      .select(
+        'id, application_id, member_id, full_name, gender, age, relation, mobile_number, email, address, any_query, hospital_name, doctor_name, payment_amount, membership_duration_years, payment_status, membership_status, status, rejection_reason, verified_by, created_at, verified_at, approved_at, rejected_at, issued_at, expires_at'
+      )
+      .order('created_at', { ascending: false });
 
     if (startDate) {
       q = q.gte('created_at', startDate.toISOString());

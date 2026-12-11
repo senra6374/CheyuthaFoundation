@@ -4,13 +4,6 @@ import { checkRateLimit } from '@/lib/server/rate-limit';
 import { CONFIG } from '@/lib/config';
 
 export async function GET(request: NextRequest) {
-  const rateLimited = await checkRateLimit(request, {
-    keyPrefix: 'public-status',
-    limit: 30,
-    windowMs: 60 * 1000,
-  });
-  if (rateLimited) return rateLimited;
-
   const raw = (request.nextUrl.searchParams.get('q') || '').trim();
   if (!raw) {
     return NextResponse.json(
@@ -21,6 +14,13 @@ export async function GET(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  const rateLimited = await checkRateLimit(request, {
+    keyPrefix: 'public-status',
+    limit: 30,
+    windowMs: 60 * 1000,
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const supabase = createServerSupabaseClient();

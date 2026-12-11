@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Search, CheckCircle2, XCircle, AlertTriangle, Clock } from 'lucide-react';
 import { formatLongDate } from '@/lib/utils/format';
 import styles from './VerifyForm.module.css';
@@ -25,9 +24,7 @@ type VerifyState =
 const EXAMPLE_IDS = ['CF260000', 'CF269998', 'CF269999'];
 
 export function VerifyForm() {
-  const searchParams = useSearchParams();
-  const initialId = searchParams?.get('id') || '';
-  const [memberIdInput, setMemberIdInput] = useState(initialId);
+  const [memberIdInput, setMemberIdInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<VerifyState>({ kind: 'idle' });
 
@@ -87,7 +84,7 @@ export function VerifyForm() {
   );
 
   useEffect(() => {
-    const urlId = searchParams?.get('id')?.trim().toUpperCase();
+    const urlId = new URLSearchParams(window.location.search).get('id')?.trim().toUpperCase();
     if (!urlId) return;
     let cancelled = false;
     resolveVerification(urlId)
@@ -106,7 +103,7 @@ export function VerifyForm() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams, resolveVerification]);
+  }, [resolveVerification]);
 
   return (
     <div className={styles.splitLayout}>

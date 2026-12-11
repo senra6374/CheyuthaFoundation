@@ -3,7 +3,12 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
-import { getValidAdminToken, loginAdmin } from '@/lib/admin-auth';
+import {
+  getValidAdminToken,
+  hasAdminSessionHint,
+  loadStoredAdminSession,
+  loginAdmin,
+} from '@/lib/admin-auth';
 import styles from '@/components/admin/AdminDashboard.module.css';
 
 export default function AdminLoginPage() {
@@ -15,6 +20,7 @@ export default function AdminLoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (!loadStoredAdminSession() && !hasAdminSessionHint()) return;
     let active = true;
     getValidAdminToken()
       .then(() => {

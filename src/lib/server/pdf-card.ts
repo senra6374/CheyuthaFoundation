@@ -3,6 +3,15 @@ import path from 'path';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
 
+let cachedLogoBytes: Buffer | null | undefined;
+
+function getCachedLogoBytes(): Buffer | null {
+  if (cachedLogoBytes !== undefined) return cachedLogoBytes;
+  const logoPath = path.join(process.cwd(), 'public', 'img', 'cheyutha_logo.png');
+  cachedLogoBytes = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
+  return cachedLogoBytes;
+}
+
 export interface MembershipCardPdfInput {
   memberId: string;
   fullName: string;
@@ -79,11 +88,10 @@ export async function generateMembershipCardPdf(
   const cardX = (pageW - cardW) / 2;
   const cardY = (pageH - cardH) / 2;
 
-  // Load organization logo
+  // Load organization logo (cached across warm invocations)
   let logoImg = null;
-  const logoPath = path.join(process.cwd(), 'public', 'img', 'cheyutha_logo.png');
-  if (fs.existsSync(logoPath)) {
-    const logoBytes = fs.readFileSync(logoPath);
+  const logoBytes = getCachedLogoBytes();
+  if (logoBytes) {
     logoImg = await pdfDoc.embedPng(logoBytes);
   }
 

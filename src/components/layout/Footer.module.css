@@ -3,6 +3,8 @@
   color: rgba(255, 255, 255, 0.88);
   border-top: 4px solid var(--brand-accent);
   padding: 40px 28px 24px;
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 280px;
 }
 
 .footerInner {

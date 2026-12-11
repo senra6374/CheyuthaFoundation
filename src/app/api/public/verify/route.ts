@@ -3,13 +3,6 @@ import { createServerSupabaseClient } from '@/lib/server/supabase-admin';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 
 export async function GET(request: NextRequest) {
-  const rateLimited = await checkRateLimit(request, {
-    keyPrefix: 'public-verify',
-    limit: 30,
-    windowMs: 60 * 1000,
-  });
-  if (rateLimited) return rateLimited;
-
   const rawId = (request.nextUrl.searchParams.get('id') || '').trim().toUpperCase();
 
   if (!rawId) {
@@ -22,6 +15,13 @@ export async function GET(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  const rateLimited = await checkRateLimit(request, {
+    keyPrefix: 'public-verify',
+    limit: 30,
+    windowMs: 60 * 1000,
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const supabase = createServerSupabaseClient();

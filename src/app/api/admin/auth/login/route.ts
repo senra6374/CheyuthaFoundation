@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   ADMIN_ACCESS_COOKIE,
+  ADMIN_HINT_COOKIE,
   ADMIN_REFRESH_COOKIE,
   createServerSupabaseClient,
   isSupabaseNetworkError,
@@ -84,6 +85,13 @@ export async function POST(request: NextRequest) {
         maxAge: 60 * 60 * 24 * 7,
       });
     }
+    res.cookies.set(ADMIN_HINT_COOKIE, '1', {
+      httpOnly: false,
+      secure: isProd,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
 
     return res;
   } catch (err) {

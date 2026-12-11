@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     inlineCss: true,
+    optimizePackageImports: ['lucide-react', '@supabase/supabase-js'],
   },
   env: {
     NEXT_PUBLIC_SUPABASE_URL:

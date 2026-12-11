@@ -73,10 +73,10 @@
 
 @keyframes heroBenefitsSlide {
   from {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translateX(calc(-50% - 5px));
+    transform: translate3d(calc(-50% - 5px), 0, 0);
   }
 }
 
@@ -242,19 +242,19 @@
 
 @keyframes partnerSlideLeft {
   from {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translateX(calc(-50% - 4px));
+    transform: translate3d(calc(-50% - 4px), 0, 0);
   }
 }
 
 @keyframes partnerSlideRight {
   from {
-    transform: translateX(calc(-50% - 4px));
+    transform: translate3d(calc(-50% - 4px), 0, 0);
   }
   to {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -264,6 +264,8 @@
   max-width: 1320px;
   margin: 32px auto 56px;
   padding: 0 24px;
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 760px;
 }
 
 .formCard {
@@ -1426,6 +1428,7 @@
     flex-wrap: nowrap;
     width: max-content;
     gap: 8px;
+    will-change: transform;
   }
 
   .partnerTrackLeft {
@@ -1466,6 +1469,7 @@
     width: max-content;
     gap: 10px;
     animation: heroBenefitsSlide 22s linear infinite;
+    will-change: transform;
   }
 
   .benefitsMarqueeViewport:hover .benefitsGrid,

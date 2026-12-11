@@ -1,4 +1,3 @@
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
@@ -20,9 +19,7 @@ export default function StatusPage() {
             <p>See where your payment review and membership approval stand</p>
           </div>
           <div className="page-card-body">
-            <Suspense fallback={<div>Loading status tracker…</div>}>
-              <StatusTracker />
-            </Suspense>
+            <StatusTracker />
           </div>
         </div>
       </main>

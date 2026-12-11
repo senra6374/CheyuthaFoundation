@@ -12,6 +12,11 @@ export interface AdminSession {
 
 const STORAGE_KEY = 'cf_admin_session_v1';
 
+export function hasAdminSessionHint(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie.split('; ').some((c) => c === 'cf_admin_hint=1');
+}
+
 export function loadStoredAdminSession(): AdminSession | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -79,21 +84,23 @@ export async function getValidAdminToken(): Promise<string> {
     return stored.access_token;
   }
 
-  // Try refreshing via server endpoint (works with stored refresh_token or HttpOnly cookie)
-  const refreshRes = await fetch('/api/v1/admin/auth/refresh', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: stored?.refresh_token || '' }),
-  });
+  // Only attempt token refresh if we have a stored refresh_token or a session hint cookie
+  if (stored?.refresh_token || hasAdminSessionHint()) {
+    const refreshRes = await fetch('/api/v1/admin/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: stored?.refresh_token || '' }),
+    });
 
-  if (refreshRes.ok) {
-    const refreshPayload = (await refreshRes.json().catch(() => ({}))) as {
-      ok?: boolean;
-      session?: AdminSession;
-    };
-    if (refreshPayload.ok && refreshPayload.session?.access_token) {
-      saveStoredAdminSession(refreshPayload.session);
-      return refreshPayload.session.access_token;
+    if (refreshRes.ok) {
+      const refreshPayload = (await refreshRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        session?: AdminSession;
+      };
+      if (refreshPayload.ok && refreshPayload.session?.access_token) {
+        saveStoredAdminSession(refreshPayload.session);
+        return refreshPayload.session.access_token;
+      }
     }
   }
 

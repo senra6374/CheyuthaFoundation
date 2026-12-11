@@ -1,10 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { Search, Check, Clock, XCircle, Download, Upload } from 'lucide-react';
-import { compressImage } from '@/lib/utils/compress-image';
-import { uploadPaymentScreenshot } from '@/lib/utils/upload-files';
 import { formatDate, formatLongDate } from '@/lib/utils/format';
 import { getMembershipStateSummary } from '@/lib/renewal';
 import type { Member } from '@/types/member';
@@ -26,10 +23,8 @@ function isAllowedPaymentFile(file: File): boolean {
 }
 
 export function StatusTracker() {
-  const searchParams = useSearchParams();
-  const initialId = searchParams?.get('id') || '';
-  const [query, setQuery] = useState(initialId);
-  const [loading, setLoading] = useState(Boolean(initialId));
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
   const [member, setMember] = useState<Member | null>(null);
   const [cardUrl, setCardUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -91,13 +86,18 @@ export function StatusTracker() {
   );
 
   useEffect(() => {
-    const id = searchParams?.get('id')?.trim();
+    const id = new URLSearchParams(window.location.search).get('id')?.trim();
     if (!id) return;
     let cancelled = false;
-    fetchStatus(id)
-      .then((payload) => {
-        if (cancelled) return;
+    Promise.resolve()
+      .then(() => {
+        if (cancelled) return null;
         setQuery(id);
+        setLoading(true);
+        return fetchStatus(id);
+      })
+      .then((payload) => {
+        if (cancelled || !payload) return;
         setErrorMsg(null);
         setResubmitSuccess(null);
         if (!payload.member) {
@@ -122,7 +122,7 @@ export function StatusTracker() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams, fetchStatus]);
+  }, [fetchStatus]);
 
   const handleResubmit = async () => {
     if (!member || !member.application_id || !resubmitFile) return;
@@ -148,11 +148,13 @@ export function StatusTracker() {
       const isPdf =
         resubmitFile.type === 'application/pdf' || /\.pdf$/i.test(resubmitFile.name);
       if (!isPdf) {
+        const { compressImage } = await import('@/lib/utils/compress-image');
         blob = await compressImage(resubmitFile, 1400, 1400, 0.8, 'image/jpeg');
         contentType = 'image/jpeg';
         ext = 'jpg';
       }
 
+      const { uploadPaymentScreenshot } = await import('@/lib/utils/upload-files');
       const path = await uploadPaymentScreenshot(
         `${member.application_id}-retry-${Date.now()}`,
         blob,

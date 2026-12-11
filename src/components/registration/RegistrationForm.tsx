@@ -2,20 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Controller, useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  Upload,
-  X,
-  ArrowRight,
-  ArrowLeft,
-  Check,
-  Copy,
-  FileText,
-  Pencil,
-  ShieldCheck,
-} from 'lucide-react';
-import { CONFIG, MEMBERSHIP_PLANS, resolveMembershipPlan } from '@/lib/config';
+  Controller,
+  useForm,
+  useWatch,
+  type Control,
+  type UseFormRegisterReturn,
+} from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Upload, X, ArrowRight, Check } from 'lucide-react';
+import { CONFIG, resolveMembershipPlan } from '@/lib/config';
 import { CustomSelect, type SelectOption } from '@/components/ui/CustomSelect';
 import { EmailOtpVerification } from './EmailOtpVerification';
 import {
@@ -27,17 +23,18 @@ import {
   compressPaymentProof,
   compressSelfie,
 } from '@/lib/utils/compress-image';
-import {
-  uploadAadhar,
-  uploadPaymentScreenshot,
-  uploadSelfie,
-} from '@/lib/utils/upload-files';
+import type { PaymentFileInfo } from './RegistrationStepPayment';
+import styles from './RegistrationForm.module.css';
 
-const QRCodeCanvas = dynamic(
-  () => import('qrcode.react').then((m) => m.QRCodeCanvas),
+const RegistrationStepPayment = dynamic(
+  () => import('./RegistrationStepPayment').then((m) => m.RegistrationStepPayment),
   { ssr: false }
 );
-import styles from './RegistrationForm.module.css';
+
+const RegistrationStepReview = dynamic(
+  () => import('./RegistrationStepReview').then((m) => m.RegistrationStepReview),
+  { ssr: false }
+);
 
 const GENDER_OPTIONS: SelectOption[] = [
   { value: 'Male', label: 'Male' },
@@ -56,7 +53,47 @@ const RELATION_OPTIONS: SelectOption[] = [
   { value: 'Son', label: 'Son' },
 ];
 
-const SUPPORTED_UPI_APPS = ['Google Pay', 'PhonePe', 'Paytm', 'BHIM'];
+function EmailOtpField({
+  control,
+  emailError,
+  registerEmail,
+  onTriggerEmailValidation,
+  emailVerifiedToken,
+  verifiedEmail,
+  onVerified,
+  onResetVerification,
+  externalError,
+}: {
+  control: Control<RegistrationFormValues>;
+  emailError?: string;
+  registerEmail: UseFormRegisterReturn;
+  onTriggerEmailValidation: () => Promise<boolean>;
+  emailVerifiedToken: string | null;
+  verifiedEmail: string | null;
+  onVerified: (token: string, vEmail: string) => void;
+  onResetVerification: () => void;
+  externalError?: string | null;
+}) {
+  const [email, fullName] = useWatch({ control, name: ['email', 'fullName'] });
+  const normalized = String(email || '').trim().toLowerCase();
+  const isEmailVerified = Boolean(
+    emailVerifiedToken && verifiedEmail && verifiedEmail === normalized
+  );
+
+  return (
+    <EmailOtpVerification
+      emailValue={String(email || '')}
+      fullNameValue={String(fullName || '')}
+      emailError={emailError}
+      registerEmail={registerEmail}
+      onTriggerEmailValidation={onTriggerEmailValidation}
+      isEmailVerified={isEmailVerified}
+      onVerified={onVerified}
+      onResetVerification={onResetVerification}
+      externalError={externalError}
+    />
+  );
+}
 
 function generateApplicationId(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -78,7 +115,6 @@ export function RegistrationForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [progressMsg, setProgressMsg] = useState('Processing…');
   const [globalError, setGlobalError] = useState<string | null>(null);
-  const [copiedUpi, setCopiedUpi] = useState(false);
 
   const [emailVerifiedToken, setEmailVerifiedToken] = useState<string | null>(null);
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
@@ -87,17 +123,14 @@ export function RegistrationForm() {
   const [aadharPreview, setAadharPreview] = useState<string | null>(null);
   const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
   const [paymentPreview, setPaymentPreview] = useState<string | null>(null);
-  const [paymentFileInfo, setPaymentFileInfo] = useState<{
-    name: string;
-    sizeKb: number;
-    isPdf: boolean;
-  } | null>(null);
+  const [paymentFileInfo, setPaymentFileInfo] = useState<PaymentFileInfo | null>(null);
 
   const {
     register,
     control,
     handleSubmit,
     setValue,
+    getValues,
     trigger,
     formState: { errors },
   } = useForm<RegistrationFormValues>({
@@ -119,13 +152,10 @@ export function RegistrationForm() {
     },
   });
 
-  const formValues = useWatch({ control });
-  const selectedPlan = resolveMembershipPlan(formValues.membershipPlan);
-  const formattedFee = selectedPlan.amount.toLocaleString('en-IN');
-  const normalizedEmailInput = String(formValues.email || '').trim().toLowerCase();
-  const isEmailVerified = Boolean(
-    emailVerifiedToken && verifiedEmail && verifiedEmail === normalizedEmailInput
-  );
+  const checkEmailVerified = () => {
+    const normalized = String(getValues('email') || '').trim().toLowerCase();
+    return Boolean(emailVerifiedToken && verifiedEmail && verifiedEmail === normalized);
+  };
 
   const scrollToTop = () => {
     cardTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -221,7 +251,7 @@ export function RegistrationForm() {
       setGlobalError('Please complete all required personal & document fields before continuing.');
       return;
     }
-    if (!isEmailVerified) {
+    if (!checkEmailVerified()) {
       setOtpGateError('Please verify your email address with the 6-digit OTP first.');
       setGlobalError('Please verify your email address via OTP before continuing to payment.');
       return;
@@ -235,23 +265,14 @@ export function RegistrationForm() {
     setGlobalError(null);
     const valid = await trigger(['membershipPlan', 'paymentScreenshot', 'paymentConfirmed']);
     if (!valid) {
+      const feeStr = resolveMembershipPlan(getValues('membershipPlan')).amount.toLocaleString('en-IN');
       setGlobalError(
-        `Please upload your ₹${formattedFee} payment screenshot and confirm the payment checkbox.`
+        `Please upload your ₹${feeStr} payment screenshot and confirm the payment checkbox.`
       );
       return;
     }
     setStep(3);
     scrollToTop();
-  };
-
-  const handleCopyUpi = async () => {
-    try {
-      await navigator.clipboard.writeText(CONFIG.UPI_ID);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2000);
-    } catch {
-      // Fallback ignored
-    }
   };
 
   useEffect(() => {
@@ -266,7 +287,7 @@ export function RegistrationForm() {
 
   const onSubmit = async (data: RegistrationFormValues) => {
     if (isSubmitting) return;
-    if (!emailVerifiedToken || !isEmailVerified) {
+    if (!emailVerifiedToken || !checkEmailVerified()) {
       setGlobalError('Your email verification is missing or expired. Please verify via OTP on Step 1.');
       setStep(1);
       return;
@@ -330,6 +351,9 @@ export function RegistrationForm() {
         });
       } else {
         // Fallback for large (>3.5MB) payment PDFs: parallel uploads then JSON submit
+        const { uploadAadhar, uploadPaymentScreenshot, uploadSelfie } = await import(
+          '@/lib/utils/upload-files'
+        );
         const [selfiePath, aadharPath, paymentScreenshotPath] = await Promise.all([
           uploadSelfie(applicationId, selfieBlob),
           aadharBlob ? uploadAadhar(applicationId, aadharBlob) : Promise.resolve<string | null>(null),
@@ -406,12 +430,6 @@ export function RegistrationForm() {
       setIsSubmitting(false);
     }
   };
-
-  const upiUri = `upi://pay?pa=${encodeURIComponent(CONFIG.UPI_ID)}&pn=${encodeURIComponent(
-    CONFIG.UPI_PAYEE_NAME
-  )}&am=${selectedPlan.amount}&cu=INR&tn=${encodeURIComponent(
-    `Cheyutha ${selectedPlan.shortLabel} Membership`
-  )}`;
 
   return (
     <section
@@ -599,13 +617,13 @@ export function RegistrationForm() {
                         {errors.mobile?.message || ''}
                       </span>
                     </div>
-                    <EmailOtpVerification
-                      emailValue={String(formValues.email || '')}
-                      fullNameValue={String(formValues.fullName || '')}
+                    <EmailOtpField
+                      control={control}
                       emailError={errors.email?.message}
                       registerEmail={register('email')}
                       onTriggerEmailValidation={() => trigger('email')}
-                      isEmailVerified={isEmailVerified}
+                      emailVerifiedToken={emailVerifiedToken}
+                      verifiedEmail={verifiedEmail}
                       onVerified={(token, vEmail) => {
                         setEmailVerifiedToken(token);
                         setVerifiedEmail(vEmail);
@@ -796,436 +814,50 @@ export function RegistrationForm() {
           )}
 
           {/* ================================================================
-              STEP 2: UPI PAYMENT
+              STEP 2: UPI PAYMENT (Lazy-loaded on step transition)
               ================================================================ */}
           {step === 2 && (
-            <div className={styles.stepPanel}>
-              <div className={styles.formHeader}>
-                <h2>
-                  Step 2 — Choose Plan &amp; UPI Payment (₹{formattedFee} / {selectedPlan.shortLabel})
-                </h2>
-                <p>Select your membership validity, pay via QR or UPI ID, and upload payment proof</p>
-              </div>
-
-              <div className={styles.paymentGrid}>
-                <div className={`${styles.paymentCol} ${styles.paymentColLeft}`}>
-                  <div className={styles.planSelectorWrap}>
-                    <span className={styles.upiLabel}>Select Membership Plan</span>
-                    <div className={styles.planGrid} role="radiogroup" aria-label="Membership plan">
-                      {MEMBERSHIP_PLANS.map((plan) => {
-                        const isSelected = selectedPlan.id === plan.id;
-                        return (
-                          <button
-                            key={plan.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            className={`${styles.planCard} ${
-                              isSelected ? styles.planCardActive : ''
-                            }`}
-                            onClick={() =>
-                              setValue('membershipPlan', plan.id, { shouldValidate: true })
-                            }
-                          >
-                            <div className={styles.planTopRow}>
-                              <span className={styles.planTitle}>{plan.title}</span>
-                              <span className={styles.planPrice}>
-                                ₹{plan.amount.toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            <span className={styles.planSub}>{plan.subtitle}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className={styles.feeBanner}>
-                    <div>
-                      <div className={styles.feeLabel}>
-                        Membership Fee ({selectedPlan.shortLabel} Validity)
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                        ₹{formattedFee} per person • Manual admin verification
-                      </div>
-                    </div>
-                    <div className={styles.feeAmount}>₹{formattedFee}</div>
-                  </div>
-
-                  <div className={styles.qrCard}>
-                    <div className={styles.qrFrame}>
-                      {CONFIG.UPI_QR_IMAGE_URL ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={CONFIG.UPI_QR_IMAGE_URL}
-                          alt="Official Cheyutha Foundation UPI QR Code"
-                          className={styles.qrStaticImg}
-                        />
-                      ) : (
-                        <QRCodeCanvas
-                          value={upiUri}
-                          size={146}
-                          fgColor="#0B4F5C"
-                          bgColor="#FFFFFF"
-                          level="M"
-                        />
-                      )}
-                    </div>
-
-                    <div className={styles.upiDetails}>
-                      <span className={styles.upiLabel}>Official UPI ID</span>
-                      <div className={styles.upiIdBox}>
-                        <code className={styles.upiIdCode}>{CONFIG.UPI_ID}</code>
-                        <button type="button" className={styles.copyBtn} onClick={handleCopyUpi}>
-                          {copiedUpi ? <Check size={13} /> : <Copy size={13} />}
-                          <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
-                        </button>
-                      </div>
-                      <span className={styles.upiLabel} style={{ marginTop: 6 }}>
-                        Supported UPI Apps
-                      </span>
-                      <div className={styles.upiAppsRow}>
-                        {SUPPORTED_UPI_APPS.map((app) => (
-                          <span key={app} className={styles.upiAppBadge}>
-                            {app}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <ol className={styles.instructionsList}>
-                    <li>Open Google Pay, PhonePe, Paytm, or BHIM on your phone.</li>
-                    <li>
-                      Scan the QR code above or send <strong>₹{formattedFee}</strong> to{' '}
-                      <strong>{CONFIG.UPI_ID}</strong>.
-                    </li>
-                    <li>
-                      Take a screenshot showing the <strong>successful status &amp; UTR /
-                      Transaction ID</strong>.
-                    </li>
-                    <li>Upload the screenshot on the right and confirm below.</li>
-                  </ol>
-                </div>
-
-                <div className={styles.paymentCol}>
-                  <div className={styles.sectionTitle}>
-                    <span className={styles.sectionNum}>4</span> Upload Payment Screenshot{' '}
-                    <span className={styles.req}>*</span>
-                  </div>
-
-                  <div
-                    className={`${styles.uploadBox} ${
-                      paymentFileInfo ? styles.hasFile : ''
-                    }`}
-                    style={{ minHeight: 210 }}
-                  >
-                    <input
-                      ref={paymentInputRef}
-                      type="file"
-                      id="paymentScreenshot"
-                      accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
-                      className={styles.fileInput}
-                      onChange={handlePaymentFileChange}
-                    />
-                    {!paymentFileInfo ? (
-                      <div className={styles.uploadPlaceholder}>
-                        <div className={styles.uploadIconWrap}>
-                          <Upload size={20} aria-hidden="true" />
-                        </div>
-                        <div className={styles.uploadText}>
-                          Click or tap to upload Payment Screenshot
-                        </div>
-                        <div className={styles.uploadHint}>
-                          Compulsory • JPG, JPEG, PNG, WebP or PDF (max 10MB)
-                        </div>
-                      </div>
-                    ) : paymentFileInfo.isPdf ? (
-                      <>
-                        <div className={styles.pdfPreviewBadge}>
-                          <FileText size={36} aria-hidden="true" />
-                          <div className={styles.pdfFileName}>{paymentFileInfo.name}</div>
-                          <div className={styles.fileMeta}>
-                            PDF Document • {paymentFileInfo.sizeKb} KB
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className={styles.clearFileBtn}
-                          onClick={() =>
-                            clearFile('paymentScreenshot', setPaymentPreview, paymentInputRef)
-                          }
-                        >
-                          <X size={13} /> Replace
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {paymentPreview && (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={paymentPreview}
-                            alt="Payment screenshot preview"
-                            className={styles.uploadPreview}
-                            style={{ height: 210 }}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          className={styles.clearFileBtn}
-                          onClick={() =>
-                            clearFile('paymentScreenshot', setPaymentPreview, paymentInputRef)
-                          }
-                        >
-                          <X size={13} /> Replace
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  {paymentFileInfo && (
-                    <div className={styles.fileMeta}>
-                      Uploaded: <strong>{paymentFileInfo.name}</strong> ({paymentFileInfo.sizeKb}{' '}
-                      KB)
-                    </div>
-                  )}
-
-                  <span className={styles.errorMsg} role="alert">
-                    {(errors.paymentScreenshot?.message as string) || ''}
-                  </span>
-
-                  <div style={{ marginTop: 4 }}>
-                    <label className={styles.checkboxLabel}>
-                      <input type="checkbox" {...register('paymentConfirmed')} />
-                      <span>
-                        I have completed the payment of ₹{formattedFee} ({selectedPlan.shortLabel})
-                        and uploaded the payment screenshot. <span className={styles.req}>*</span>
-                      </span>
-                    </label>
-                    <span className={styles.errorMsg} role="alert">
-                      {errors.paymentConfirmed?.message || ''}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.actionBar}>
-                <button
-                  type="button"
-                  className={styles.backBtn}
-                  onClick={() => {
-                    setGlobalError(null);
-                    setStep(1);
-                    scrollToTop();
-                  }}
-                >
-                  <ArrowLeft size={16} aria-hidden="true" />
-                  <span>Back to Personal Info</span>
-                </button>
-
-                <div className={styles.navBtns}>
-                  <button type="button" className={styles.submitBtn} onClick={goToStep3}>
-                    <span>Continue to Review</span>
-                    <ArrowRight size={17} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <RegistrationStepPayment
+              control={control}
+              register={register}
+              setValue={setValue}
+              errors={errors}
+              paymentPreview={paymentPreview}
+              paymentFileInfo={paymentFileInfo}
+              paymentInputRef={paymentInputRef}
+              onPaymentFileChange={handlePaymentFileChange}
+              onClearPayment={() => clearFile('paymentScreenshot', setPaymentPreview, paymentInputRef)}
+              onBack={() => {
+                setGlobalError(null);
+                setStep(1);
+                scrollToTop();
+              }}
+              onNext={goToStep3}
+            />
           )}
 
           {/* ================================================================
-              STEP 3: REVIEW & SUBMIT
+              STEP 3: REVIEW & SUBMIT (Lazy-loaded on step transition)
               ================================================================ */}
           {step === 3 && (
-            <div className={styles.stepPanel}>
-              <div className={styles.formHeader}>
-                <h2>Step 3 — Review &amp; Submit Application</h2>
-                <p>Verify your details before submitting for admin payment verification</p>
-              </div>
-
-              <div className={styles.reviewGrid}>
-                <div className={styles.reviewCard}>
-                  <div className={styles.reviewHeader}>
-                    <h3>Personal &amp; Contact</h3>
-                    <button
-                      type="button"
-                      className={styles.editStepBtn}
-                      onClick={() => setStep(1)}
-                    >
-                      <Pencil size={12} /> Edit
-                    </button>
-                  </div>
-                  <div className={styles.reviewList}>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Full Name</span>
-                      <span className={styles.reviewVal}>{formValues.fullName}</span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Gender / Age</span>
-                      <span className={styles.reviewVal}>
-                        {formValues.gender} / {formValues.age} yrs
-                      </span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Relation</span>
-                      <span className={styles.reviewVal}>{formValues.relation}</span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Mobile</span>
-                      <span className={styles.reviewVal}>{formValues.mobile}</span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Email</span>
-                      <span className={styles.reviewVal}>
-                        {formValues.email}{' '}
-                        {isEmailVerified && (
-                          <span className={styles.reviewVerifiedTag}>Verified</span>
-                        )}
-                      </span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Address</span>
-                      <span className={styles.reviewVal}>{formValues.address}</span>
-                    </div>
-                    {formValues.hospitalName && (
-                      <div className={styles.reviewRow}>
-                        <span className={styles.reviewKey}>Hospital Name</span>
-                        <span className={styles.reviewVal}>{formValues.hospitalName}</span>
-                      </div>
-                    )}
-                    {formValues.doctorName && (
-                      <div className={styles.reviewRow}>
-                        <span className={styles.reviewKey}>Doctor Name</span>
-                        <span className={styles.reviewVal}>{formValues.doctorName}</span>
-                      </div>
-                    )}
-                    {formValues.anyQuery && (
-                      <div className={styles.reviewRow}>
-                        <span className={styles.reviewKey}>Query</span>
-                        <span className={styles.reviewVal}>{formValues.anyQuery}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className={styles.reviewCard}>
-                  <div className={styles.reviewHeader}>
-                    <h3>Uploaded Documents</h3>
-                    <button
-                      type="button"
-                      className={styles.editStepBtn}
-                      onClick={() => setStep(1)}
-                    >
-                      <Pencil size={12} /> Edit
-                    </button>
-                  </div>
-                  <div className={styles.reviewThumbRow}>
-                    <div className={styles.reviewThumbBox}>
-                      <span>Passport Photo *</span>
-                      {selfiePreview && (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={selfiePreview} alt="Passport preview" />
-                      )}
-                    </div>
-                    <div className={styles.reviewThumbBox}>
-                      <span>Aadhaar (Optional)</span>
-                      {aadharPreview ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={aadharPreview} alt="Aadhaar preview" />
-                      ) : (
-                        <div className={styles.fileMeta} style={{ padding: '28px 0', textAlign: 'center' }}>
-                          Not provided
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className={styles.reviewCard}>
-                  <div className={styles.reviewHeader}>
-                    <h3>Membership &amp; Payment</h3>
-                    <button
-                      type="button"
-                      className={styles.editStepBtn}
-                      onClick={() => setStep(2)}
-                    >
-                      <Pencil size={12} /> Edit
-                    </button>
-                  </div>
-                  <div className={styles.reviewList}>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Membership Duration</span>
-                      <span className={styles.reviewVal}>{selectedPlan.shortLabel}</span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Membership Fee</span>
-                      <span className={styles.reviewVal}>₹{formattedFee}</span>
-                    </div>
-                    <div className={styles.reviewRow}>
-                      <span className={styles.reviewKey}>Payment Proof</span>
-                      <span className={styles.reviewVal}>
-                        {paymentFileInfo?.name || 'Uploaded'}
-                      </span>
-                    </div>
-                  </div>
-                  {paymentPreview ? (
-                    <div className={styles.reviewThumbBox}>
-                      <span>Payment Screenshot</span>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={paymentPreview} alt="Payment screenshot preview" />
-                    </div>
-                  ) : (
-                    <div className={styles.reviewThumbBox}>
-                      <span>Payment PDF</span>
-                      <div className={styles.fileMeta}>{paymentFileInfo?.name}</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className={styles.actionBar}>
-                <div className={styles.consentWrap}>
-                  <label className={styles.checkboxLabel}>
-                    <input type="checkbox" id="consent" {...register('consent')} />
-                    <span>
-                      I confirm that the information provided is accurate and agree to the
-                      membership terms. <span className={styles.req}>*</span>
-                    </span>
-                  </label>
-                  <span className={styles.errorMsg} role="alert">
-                    {errors.consent?.message || ''}
-                  </span>
-                </div>
-
-                <div className={styles.navBtns}>
-                  <button
-                    type="button"
-                    className={styles.backBtn}
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      setGlobalError(null);
-                      setStep(2);
-                      scrollToTop();
-                    }}
-                  >
-                    <ArrowLeft size={16} aria-hidden="true" />
-                    <span>Back</span>
-                  </button>
-                  <button type="submit" disabled={isSubmitting} className={styles.submitBtn}>
-                    {!isSubmitting ? (
-                      <>
-                        <ShieldCheck size={17} aria-hidden="true" />
-                        <span>Submit Membership Application</span>
-                      </>
-                    ) : (
-                      <span className={styles.btnLoader}>
-                        <span className={styles.spinner} /> <span>{progressMsg}</span>
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <RegistrationStepReview
+              values={getValues()}
+              isEmailVerified={checkEmailVerified()}
+              selfiePreview={selfiePreview}
+              aadharPreview={aadharPreview}
+              paymentPreview={paymentPreview}
+              paymentFileInfo={paymentFileInfo}
+              isSubmitting={isSubmitting}
+              progressMsg={progressMsg}
+              register={register}
+              errors={errors}
+              onEditStep={(target) => setStep(target)}
+              onBack={() => {
+                setGlobalError(null);
+                setStep(2);
+                scrollToTop();
+              }}
+            />
           )}
         </form>
 
